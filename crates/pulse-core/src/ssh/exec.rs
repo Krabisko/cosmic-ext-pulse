@@ -31,10 +31,10 @@ pub enum SshError {
 /// Cap on captured output so a hostile or broken server cannot exhaust memory.
 const MAX_OUT: usize = 1 << 20;
 
-struct Pinned {
-    db: Arc<Db>,
-    host_port: String,
-    changed: Arc<Mutex<Option<String>>>,
+pub(crate) struct Pinned {
+    pub(crate) db: Arc<Db>,
+    pub(crate) host_port: String,
+    pub(crate) changed: Arc<Mutex<Option<String>>>,
 }
 
 impl Handler for Pinned {
