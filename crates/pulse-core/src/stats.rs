@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 
 /// One sample. Rates are bytes per second.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stats {
     pub cpu_pct: f64,
     pub mem_used_kb: u64,

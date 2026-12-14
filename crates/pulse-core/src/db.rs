@@ -29,6 +29,8 @@ const MIGRATIONS: &[&str] = &[
     // 3: uptime history
     "CREATE TABLE checks (id INTEGER PRIMARY KEY AUTOINCREMENT, machine_id INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE, at INTEGER NOT NULL, up INTEGER NOT NULL);
      CREATE INDEX checks_machine_at ON checks(machine_id, at);",
+    // 4: app settings (key/value)
+    "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
 ];
 
 impl std::fmt::Debug for Db {
@@ -150,6 +152,23 @@ impl Db {
                 Ok(m.id)
             }
         })
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        self.with(|c| c.query_row("SELECT value FROM settings WHERE key=?", [key], |r| r.get(0)).optional())
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.with(|c| c.execute("INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key, value]).map(|_| ()))
+    }
+
+    pub fn homelab(&self, id: i64) -> Result<Option<Homelab>> {
+        Ok(self.homelabs()?.into_iter().find(|h| h.id == id))
+    }
+
+    /// Fills the specs line from the machine's own report, only when it is still blank.
+    pub fn set_specs_if_blank(&self, id: i64, specs: &str) -> Result<()> {
+        self.with(|c| c.execute("UPDATE machines SET specs=? WHERE id=? AND specs=''", params![specs, id]).map(|_| ()))
     }
 
     pub fn insert_check(&self, machine: i64, at: i64, up: bool) -> Result<()> {
