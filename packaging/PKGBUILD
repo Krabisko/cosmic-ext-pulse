@@ -1,0 +1,27 @@
+# Maintainer: Pulse Desktop (local build)
+pkgname=pulse-desktop
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='COSMIC companion to Homelab Pulse: app, panel applet and background service'
+arch=(x86_64)
+license=(GPL-3.0-only)
+depends=(libxkbcommon wayland fontconfig freetype2 vulkan-icd-loader openssh)
+makedepends=(cargo pkgconf)
+source=()
+options=(!lto)
+
+build() {
+  cd "$startdir"
+  cargo build --release --workspace --locked
+}
+
+package() {
+  cd "$startdir"
+  for b in pulse-desktop pulse-applet pulsed; do install -Dm755 "target/release/$b" "$pkgdir/usr/bin/$b"; done
+  install -Dm644 packaging/com.krabisko.PulseDesktop.desktop "$pkgdir/usr/share/applications/com.krabisko.PulseDesktop.desktop"
+  install -Dm644 packaging/com.krabisko.PulseApplet.desktop "$pkgdir/usr/share/applications/com.krabisko.PulseApplet.desktop"
+  install -Dm644 packaging/icons/com.krabisko.PulseDesktop.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/com.krabisko.PulseDesktop.svg"
+  install -Dm644 packaging/icons/com.krabisko.PulseDesktop-symbolic.svg "$pkgdir/usr/share/icons/hicolor/symbolic/apps/com.krabisko.PulseDesktop-symbolic.svg"
+  install -Dm644 packaging/com.krabisko.PulseDesktop.service "$pkgdir/usr/share/dbus-1/services/com.krabisko.PulseDesktop.service"
+  install -Dm644 packaging/pulsed.service "$pkgdir/usr/lib/systemd/user/pulsed.service"
+}

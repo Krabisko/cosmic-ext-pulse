@@ -1,0 +1,15 @@
+[Desktop Entry]
+Name=Pulse
+Comment=Status of your homelab machines, with Wake and Sleep
+Type=Application
+Exec=pulse-applet
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Homelab;Server;Pulse;
+Icon=com.krabisko.PulseDesktop-symbolic
+StartupNotify=true
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicShrinkable=true
+X-CosmicHoverPopup=Auto
+X-OverflowPriority=10

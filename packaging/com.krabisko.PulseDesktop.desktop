@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Pulse
+GenericName=Homelab monitor
+Comment=See, wake and control the machines in your homelab
+Type=Application
+Exec=pulse-desktop
+Icon=com.krabisko.PulseDesktop
+Terminal=false
+Categories=Network;Utility;System;
+Keywords=homelab;server;proxmox;wake;monitor;
+StartupNotify=true
