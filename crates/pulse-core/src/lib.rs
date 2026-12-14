@@ -10,6 +10,7 @@ pub mod reach;
 pub mod route;
 pub mod scripts;
 pub mod secrets;
+pub mod services;
 pub mod ssh;
 pub mod stats;
 pub mod wake;

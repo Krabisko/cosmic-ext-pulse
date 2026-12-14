@@ -88,6 +88,8 @@ impl Http {
         Http { db, normal, self_signed: Mutex::new(HashSet::new()) }
     }
 
+    pub fn db(&self) -> Arc<Db> { self.db.clone() }
+
     pub async fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<String, ConnError> {
         self.request(Method::GET, url, headers, None).await
     }
