@@ -26,8 +26,9 @@ for b in pulse-desktop pulse-applet pulsed; do [ -x "$root/target/release/$b" ] 
 install -Dm755 "$root/target/release/pulse-desktop" "$bin/pulse-desktop"
 install -Dm755 "$root/target/release/pulse-applet" "$bin/pulse-applet"
 install -Dm755 "$root/target/release/pulsed" "$bin/pulsed"
-install -Dm644 "$here/com.krabisko.PulseDesktop.desktop" "$data/applications/com.krabisko.PulseDesktop.desktop"
-install -Dm644 "$here/com.krabisko.PulseApplet.desktop" "$data/applications/com.krabisko.PulseApplet.desktop"
+# Absolute paths: the panel and the launcher may not have ~/.local/bin in their PATH.
+sed "s|^Exec=pulse-desktop|Exec=$bin/pulse-desktop|" "$here/com.krabisko.PulseDesktop.desktop" | install -Dm644 /dev/stdin "$data/applications/com.krabisko.PulseDesktop.desktop"
+sed "s|^Exec=pulse-applet|Exec=$bin/pulse-applet|" "$here/com.krabisko.PulseApplet.desktop" | install -Dm644 /dev/stdin "$data/applications/com.krabisko.PulseApplet.desktop"
 install -Dm644 "$here/icons/com.krabisko.PulseDesktop.svg" "$data/icons/hicolor/scalable/apps/com.krabisko.PulseDesktop.svg"
 install -Dm644 "$here/icons/com.krabisko.PulseDesktop-symbolic.svg" "$data/icons/hicolor/symbolic/apps/com.krabisko.PulseDesktop-symbolic.svg"
 sed "s|/usr/bin/pulsed|$bin/pulsed|" "$here/com.krabisko.PulseDesktop.service" | install -Dm644 /dev/stdin "$data/dbus-1/services/com.krabisko.PulseDesktop.service"
