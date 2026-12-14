@@ -1,5 +1,6 @@
 use crate::conn::{self, Snapshot};
 use crate::metrics;
+use crate::pages::machine::{Detail, DetailMsg};
 use crate::pages::{self, Page};
 use cosmic::app::{Core, Task};
 use cosmic::iced::{Length, Subscription};
@@ -25,6 +26,8 @@ pub struct App {
     pub edit_metrics: bool,
     pub tree_view: bool,
     pub search: String,
+    pub detail: Option<Detail>,
+    start: Option<String>,
     nav: nav_bar::Model,
 }
 
@@ -45,6 +48,7 @@ pub enum Message {
     ToggleTree,
     Search(String),
     SwitchLab(i64),
+    Detail(DetailMsg),
 }
 
 fn nav_item(m: &mut nav_bar::Model, text: &str, icon: &str, page: Page) {
@@ -71,7 +75,7 @@ impl cosmic::Application for App {
         nav.activate_position(0);
         let mut app = App {
             core, client: None, error: None, machines: vec![], homelabs: vec![], active_lab: 1, statuses: HashMap::new(),
-            page: Page::Dashboard, toast: None, layout: metrics::Layout::default(), edit_metrics: false, tree_view: false, search: String::new(), nav,
+            page: Page::Dashboard, toast: None, layout: metrics::Layout::default(), edit_metrics: false, tree_view: false, search: String::new(), detail: None, start: std::env::var("PULSE_START").ok(), nav,
         };
         let id = app.core.main_window_id().unwrap();
         let title = app.set_window_title("Pulse".into(), id);
@@ -114,6 +118,8 @@ impl cosmic::Application for App {
                 self.statuses = s.statuses.into_iter().map(|s| (s.id, s)).collect();
                 self.layout = metrics::Layout::parse(&s.metrics_json);
                 self.tree_view = s.tree;
+                // PULSE_START=machine:NAME[:tab] or a page name opens that view once (for screenshots).
+                if !self.machines.is_empty() && let Some(start) = self.start.take() { return self.start_at(&start); }
             }
             Message::Snapshot(Err(e)) => self.error = Some(e),
             Message::StatusChanged => return self.reload(),
@@ -127,7 +133,8 @@ impl cosmic::Application for App {
                 return Task::batch([self.reload(), cosmic::task::future(async { tokio::time::sleep(std::time::Duration::from_secs(5)).await; Message::DismissToast })]);
             }
             Message::DismissToast => self.toast = None,
-            Message::Open(id) => self.page = Page::Machine(id),
+            Message::Open(id) => return self.open_detail(id),
+            Message::Detail(m) => return self.update_detail(m),
             Message::Layout(l) => {
                 self.layout = l.clone();
                 return self.save_setting("ui.metrics", l.to_json());
@@ -154,6 +161,7 @@ impl cosmic::Application for App {
         } else {
             match &self.page {
                 Page::Dashboard => pages::dashboard::view(self),
+                Page::Machine(_) => pages::machine::view(self),
                 other => pages::placeholder(other),
             }
         };
@@ -174,6 +182,27 @@ impl App {
     fn reload(&self) -> Task<Message> {
         match self.client.clone() {
             Some(c) => cosmic::task::future(async move { Message::Snapshot(conn::snapshot(c).await) }),
+            None => Task::none(),
+        }
+    }
+
+    fn start_at(&mut self, spec: &str) -> Task<Message> {
+        let mut it = spec.split(':');
+        match it.next() {
+            Some("machine") => {
+                let name = it.next().unwrap_or("");
+                let Some(id) = self.machines.iter().find(|m| m.name.eq_ignore_ascii_case(name)).map(|m| m.id) else { return Task::none() };
+                let t = self.open_detail(id);
+                let tab = match it.next() { Some("edit") => Some(pages::machine::Tab::Edit), Some("history") => Some(pages::machine::Tab::History), Some("actions") => Some(pages::machine::Tab::Actions), Some("guests") => Some(pages::machine::Tab::Guests), _ => None };
+                match tab { Some(tab) => Task::batch([t, self.update_detail(pages::machine::DetailMsg::Tab(tab))]), None => t }
+            }
+            Some(p) => {
+                let page = match p { "alerts" => Page::Alerts, "analytics" => Page::Analytics, "scan" => Page::Scan, "settings" => Page::Settings, "help" => Page::Help, _ => Page::Dashboard };
+                let pos = self.nav.iter().position(|id| self.nav.data::<Page>(id) == Some(&page));
+                if let Some(pos) = pos { self.nav.activate_position(pos as u16); }
+                self.page = page;
+                Task::none()
+            }
             None => Task::none(),
         }
     }

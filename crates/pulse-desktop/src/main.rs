@@ -2,6 +2,7 @@ mod app;
 mod conn;
 mod metrics;
 mod pages;
+mod timeline;
 mod ui;
 
 use cosmic::app::Settings;
