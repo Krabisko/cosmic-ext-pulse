@@ -1,6 +1,7 @@
 use crate::conn::{self, Snapshot};
 use crate::metrics;
 use crate::pages::machine::{Detail, DetailMsg};
+use crate::pages::other::{Other, PageMsg};
 use crate::pages::{self, Page};
 use cosmic::app::{Core, Task};
 use cosmic::iced::{Length, Subscription};
@@ -27,6 +28,7 @@ pub struct App {
     pub tree_view: bool,
     pub search: String,
     pub detail: Option<Detail>,
+    pub other: Other,
     start: Option<String>,
     nav: nav_bar::Model,
 }
@@ -49,6 +51,7 @@ pub enum Message {
     Search(String),
     SwitchLab(i64),
     Detail(DetailMsg),
+    Page(PageMsg),
 }
 
 fn nav_item(m: &mut nav_bar::Model, text: &str, icon: &str, page: Page) {
@@ -75,7 +78,7 @@ impl cosmic::Application for App {
         nav.activate_position(0);
         let mut app = App {
             core, client: None, error: None, machines: vec![], homelabs: vec![], active_lab: 1, statuses: HashMap::new(),
-            page: Page::Dashboard, toast: None, layout: metrics::Layout::default(), edit_metrics: false, tree_view: false, search: String::new(), detail: None, start: std::env::var("PULSE_START").ok(), nav,
+            page: Page::Dashboard, toast: None, layout: metrics::Layout::default(), edit_metrics: false, tree_view: false, search: String::new(), detail: None, other: Other::default(), start: std::env::var("PULSE_START").ok(), nav,
         };
         let id = app.core.main_window_id().unwrap();
         let title = app.set_window_title("Pulse".into(), id);
@@ -88,7 +91,7 @@ impl cosmic::Application for App {
     fn on_nav_select(&mut self, id: nav_bar::Id) -> Task<Message> {
         self.nav.activate(id);
         if let Some(p) = self.nav.active_data::<Page>() { self.page = p.clone(); }
-        Task::none()
+        self.enter_page()
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -135,6 +138,7 @@ impl cosmic::Application for App {
             Message::DismissToast => self.toast = None,
             Message::Open(id) => return self.open_detail(id),
             Message::Detail(m) => return self.update_detail(m),
+            Message::Page(m) => return self.update_page(m),
             Message::Layout(l) => {
                 self.layout = l.clone();
                 return self.save_setting("ui.metrics", l.to_json());
@@ -162,6 +166,11 @@ impl cosmic::Application for App {
             match &self.page {
                 Page::Dashboard => pages::dashboard::view(self),
                 Page::Machine(_) => pages::machine::view(self),
+                Page::Alerts => pages::other::alerts(self),
+                Page::Analytics => pages::other::analytics(self),
+                Page::Scan => pages::other::scan(self),
+                Page::Settings => pages::other::settings(self),
+                Page::Help => pages::other::help(self),
                 other => pages::placeholder(other),
             }
         };
@@ -201,7 +210,7 @@ impl App {
                 let pos = self.nav.iter().position(|id| self.nav.data::<Page>(id) == Some(&page));
                 if let Some(pos) = pos { self.nav.activate_position(pos as u16); }
                 self.page = page;
-                Task::none()
+                self.enter_page()
             }
             None => Task::none(),
         }

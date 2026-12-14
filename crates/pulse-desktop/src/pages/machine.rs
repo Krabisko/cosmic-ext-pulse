@@ -366,6 +366,8 @@ fn history_tab<'a>(d: &'a Detail, tn: &Tonal) -> Element<'a, Message> {
     widgets::card(col, tn.radius.xl).padding(20).width(Length::Fill).into()
 }
 
+pub fn format_time(ms: i64) -> String { chrono_like(ms) }
+
 /// `2026-12-14 16:05` in local time without a date library: via `date`'s formatting rules done by hand in UTC offset-free local seconds.
 fn chrono_like(ms: i64) -> String {
     let secs = ms / 1000;
