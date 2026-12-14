@@ -57,13 +57,8 @@ impl Tonal {
             warn: c(th.warning_color()),
             bad: c(th.destructive_color()),
             on_bad: c(th.destructive.on),
-            radius: Radii {
-                s: r(th.corner_radii.radius_s).max(4.0),
-                m: m.max(8.0),
-                l: r(th.corner_radii.radius_l).max(m).max(20.0),
-                xl: r(th.corner_radii.radius_xl).max(m).max(28.0),
-                pill: 999.0,
-            },
+            // Expressive shapes scale from the user's own corner radius setting (round, slightly round, square).
+            radius: Radii { s: m * 0.5, m, l: m * 1.5, xl: m * 2.0, pill: 999.0 },
         }
     }
 }

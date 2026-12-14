@@ -1,0 +1,163 @@
+use crate::conn::{self, Snapshot};
+use crate::pages::{self, Page};
+use cosmic::app::{Core, Task};
+use cosmic::iced::{Length, Subscription};
+use cosmic::prelude::*;
+use cosmic::widget::{self, nav_bar};
+use pulse_core::client::Client;
+use pulse_core::ipc::MachineStatus;
+use pulse_core::model::{Homelab, Machine};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+pub struct App {
+    core: Core,
+    pub client: Option<Arc<Client>>,
+    pub error: Option<String>,
+    pub machines: Vec<Machine>,
+    pub homelabs: Vec<Homelab>,
+    pub active_lab: i64,
+    pub statuses: HashMap<i64, MachineStatus>,
+    pub page: Page,
+    pub toast: Option<String>,
+    nav: nav_bar::Model,
+}
+
+#[derive(Clone, Debug)]
+pub enum Message {
+    Connected(Result<Arc<Client>, String>),
+    Snapshot(Result<Snapshot, String>),
+    StatusChanged,
+    Refresh,
+    Wake(i64),
+    Suspend(i64),
+    CommandDone(Result<String, String>),
+    DismissToast,
+    Open(i64),
+    Back,
+}
+
+fn nav_item(m: &mut nav_bar::Model, text: &str, icon: &str, page: Page) {
+    m.insert().text(text.to_string()).icon(widget::icon::from_name(icon.to_string())).data(page);
+}
+
+impl cosmic::Application for App {
+    type Executor = cosmic::executor::Default;
+    type Flags = ();
+    type Message = Message;
+    const APP_ID: &'static str = "com.krabisko.PulseDesktop";
+
+    fn core(&self) -> &Core { &self.core }
+    fn core_mut(&mut self) -> &mut Core { &mut self.core }
+
+    fn init(core: Core, _: ()) -> (Self, Task<Message>) {
+        let mut nav = nav_bar::Model::default();
+        nav_item(&mut nav, "Dashboard", "view-grid-symbolic", Page::Dashboard);
+        nav_item(&mut nav, "Alerts", "preferences-system-notifications-symbolic", Page::Alerts);
+        nav_item(&mut nav, "Analytics", "utilities-system-monitor-symbolic", Page::Analytics);
+        nav_item(&mut nav, "Scan network", "system-search-symbolic", Page::Scan);
+        nav_item(&mut nav, "Settings", "preferences-system-symbolic", Page::Settings);
+        nav_item(&mut nav, "Help", "help-about-symbolic", Page::Help);
+        nav.activate_position(0);
+        let mut app = App {
+            core, client: None, error: None, machines: vec![], homelabs: vec![], active_lab: 1, statuses: HashMap::new(),
+            page: Page::Dashboard, toast: None, nav,
+        };
+        let id = app.core.main_window_id().unwrap();
+        let title = app.set_window_title("Pulse".into(), id);
+        let mode = Task::none();
+        (app, Task::batch([title, mode, cosmic::task::future(async { Message::Connected(conn::connect().await) })]))
+    }
+
+    fn nav_model(&self) -> Option<&nav_bar::Model> { Some(&self.nav) }
+
+    fn on_nav_select(&mut self, id: nav_bar::Id) -> Task<Message> {
+        self.nav.activate(id);
+        if let Some(p) = self.nav.active_data::<Page>() { self.page = p.clone(); }
+        Task::none()
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        Subscription::run(|| cosmic::iced::stream::channel(16, async |mut tx: cosmic::iced::futures::channel::mpsc::Sender<Message>| {
+            use futures_util::{SinkExt, StreamExt};
+            loop {
+                if let Ok(c) = Client::session().await && let Ok(mut s) = c.proxy.receive_status_changed().await {
+                    while s.next().await.is_some() { if tx.send(Message::StatusChanged).await.is_err() { return; } }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            }
+        }))
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Connected(Ok(c)) => {
+                self.error = None;
+                self.client = Some(c.clone());
+                return self.reload();
+            }
+            Message::Connected(Err(e)) => self.error = Some(e),
+            Message::Snapshot(Ok(s)) => {
+                self.machines = s.machines;
+                self.homelabs = s.homelabs;
+                self.active_lab = s.active_lab;
+                self.statuses = s.statuses.into_iter().map(|s| (s.id, s)).collect();
+            }
+            Message::Snapshot(Err(e)) => self.error = Some(e),
+            Message::StatusChanged => return self.reload(),
+            Message::Refresh => {
+                if let Some(c) = self.client.clone() { return cosmic::task::future(async move { let _ = c.refresh().await; Message::StatusChanged }); }
+            }
+            Message::Wake(id) => return self.command(move |c| async move { c.wake(id).await }),
+            Message::Suspend(id) => return self.command(move |c| async move { c.suspend(id).await }),
+            Message::CommandDone(r) => {
+                self.toast = Some(match r { Ok(m) | Err(m) => m });
+                return Task::batch([self.reload(), cosmic::task::future(async { tokio::time::sleep(std::time::Duration::from_secs(5)).await; Message::DismissToast })]);
+            }
+            Message::DismissToast => self.toast = None,
+            Message::Open(id) => self.page = Page::Machine(id),
+            Message::Back => self.page = self.nav.active_data::<Page>().cloned().unwrap_or(Page::Dashboard),
+        }
+        Task::none()
+    }
+
+    fn view(&self) -> Element<'_, Message> {
+        let body: Element<'_, Message> = if let Some(e) = &self.error {
+            pages::error_view(e)
+        } else if self.client.is_none() {
+            widget::container(widget::text::title3("Connecting to the Pulse service…")).center(Length::Fill).into()
+        } else {
+            match &self.page {
+                Page::Dashboard => pages::dashboard::view(self),
+                other => pages::placeholder(other),
+            }
+        };
+        let toast: Element<'_, Message> = match &self.toast {
+            Some(t) => widget::container(pulse_ui::widgets::pill(t.clone(), pulse_ui::widgets::Tone::Accent)).padding(12).center_x(Length::Fill).into(),
+            None => widget::Space::new().into(),
+        };
+        let mut col = widget::Column::new();
+        if std::env::var_os("PULSE_MARK").is_some() {
+            // Screenshot marker: a magenta square in the window's top-left corner shows where this window is on a multi-monitor screenshot.
+            col = col.push(widget::container(widget::Space::new().width(Length::Fixed(10.0)).height(Length::Fixed(10.0))).class(cosmic::style::Container::custom(|_| cosmic::iced::widget::container::Style { background: Some(cosmic::iced::Background::Color(cosmic::iced::Color::from_rgb(1.0, 0.0, 1.0))), ..Default::default() })));
+        }
+        col.push(body).push(toast).into()
+    }
+}
+
+impl App {
+    fn reload(&self) -> Task<Message> {
+        match self.client.clone() {
+            Some(c) => cosmic::task::future(async move { Message::Snapshot(conn::snapshot(c).await) }),
+            None => Task::none(),
+        }
+    }
+
+    fn command<F, Fut>(&self, f: F) -> Task<Message>
+    where F: FnOnce(Arc<Client>) -> Fut + Send + 'static, Fut: std::future::Future<Output = Result<String, pulse_core::client::ClientError>> + Send + 'static {
+        match self.client.clone() {
+            Some(c) => cosmic::task::future(async move { Message::CommandDone(f(c).await.map_err(|e| e.to_string())) }),
+            None => Task::none(),
+        }
+    }
+}

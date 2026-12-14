@@ -15,10 +15,15 @@ fn data_dir() -> PathBuf {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let demo = std::env::var_os("PULSE_DEMO").is_some();
     let dir = data_dir();
-    std::fs::create_dir_all(&dir)?;
-    let db = Arc::new(Db::open(&dir.join("pulse.db"))?);
-    let engine = Arc::new(Engine::new(db, Arc::new(SecretService)));
+    let (db, secrets): (Arc<Db>, Arc<dyn pulse_core::secrets::SecretStore>) = if demo {
+        (Arc::new(Db::open_memory()?), Arc::new(pulse_core::secrets::MemoryStore::default()))
+    } else {
+        std::fs::create_dir_all(&dir)?;
+        (Arc::new(Db::open(&dir.join("pulse.db"))?), Arc::new(SecretService))
+    };
+    let engine = Arc::new(Engine::new(db, secrets));
     let api = Arc::new(Api::new(engine));
     let refresh = Arc::new(Notify::new());
     let conn = zbus::connection::Builder::session()
@@ -27,6 +32,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()
         .await
         .map_err(|e| format!("could not start (is pulsed already running?): {e}"))?;
+    if demo {
+        eprintln!("pulsed: DEMO mode on {BUS_NAME} (in-memory data, no network checks)");
+        pulsed::demo::seed(&api);
+        let start = std::time::Instant::now();
+        loop {
+            api.set_status(pulsed::demo::statuses(&api, start.elapsed().as_secs_f32(), pulsed::now_ms()));
+            pulsed::announce_status(&conn).await;
+            tokio::select! { _ = tokio::time::sleep(Duration::from_secs(1)) => {}, _ = refresh.notified() => {} }
+        }
+    }
     eprintln!("pulsed: serving {BUS_NAME}, data in {}", dir.display());
     pulsed::scheduler(conn, api, refresh, Duration::from_secs(30)).await;
     Ok(())

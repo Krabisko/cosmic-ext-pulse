@@ -1,47 +1,14 @@
-//! Spike A (throwaway): themed, translucent window.
-use cosmic::app::{Core, Settings, Task};
+mod app;
+mod conn;
+mod pages;
+mod ui;
+
+use cosmic::app::Settings;
 use cosmic::iced::Size;
-use cosmic::prelude::*;
-use cosmic::widget;
-
-struct App {
-    core: Core,
-}
-
-#[derive(Clone, Debug)]
-enum Msg {}
-
-impl cosmic::Application for App {
-    type Executor = cosmic::executor::Default;
-    type Flags = ();
-    type Message = Msg;
-    const APP_ID: &'static str = "com.krabisko.PulseDesktop";
-
-    fn core(&self) -> &Core {
-        &self.core
-    }
-    fn core_mut(&mut self) -> &mut Core {
-        &mut self.core
-    }
-    fn init(core: Core, _: ()) -> (Self, Task<Msg>) {
-        (App { core }, Task::none())
-    }
-    fn view(&self) -> Element<'_, Msg> {
-        let t = cosmic::theme::active();
-        let c = t.cosmic();
-        let info = format!(
-            "dark={} accent={:?} radius_m={:?} frosted_windows={} bg_alpha={}",
-            c.is_dark,
-            c.accent_color(),
-            c.corner_radii.radius_m,
-            c.frosted_windows,
-            c.background(true).base.alpha
-        );
-        eprintln!("{info}");
-        widget::container(widget::text::body(info)).padding(24).into()
-    }
-}
 
 fn main() -> cosmic::iced::Result {
-    cosmic::app::run::<App>(Settings::default().size(Size::new(900., 500.)), ())
+    let mut settings = Settings::default().size(Size::new(1280., 820.));
+    // PULSE_OPAQUE=1 draws an opaque window, for screenshots that must not show what is behind the window.
+    if std::env::var_os("PULSE_OPAQUE").is_some() { settings = settings.transparent(false); }
+    cosmic::app::run::<app::App>(settings, ())
 }

@@ -5243,8 +5243,12 @@ dependencies = [
 name = "pulse-desktop"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "libcosmic",
  "pulse-core",
+ "pulse-ui",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -74,6 +74,10 @@ fn map_err(e: zbus::Error) -> ClientError {
 
 pub struct Client { pub proxy: PulseProxy<'static> }
 
+impl std::fmt::Debug for Client {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Client") }
+}
+
 impl Client {
     pub async fn new(conn: &zbus::Connection) -> Result<Client, ClientError> {
         Ok(Client { proxy: PulseProxy::new(conn).await.map_err(map_err)? })

@@ -1,4 +1,6 @@
 //! The `pulsed` service: owns checks, alerts and history, and serves them over D-Bus to the app and the applet.
+pub mod demo;
+
 use pulse_core::api::{Api, ApiResult, ScriptKind};
 use pulse_core::client::{INTERFACE, OBJECT_PATH};
 use pulse_core::connectors::Guest;
@@ -72,6 +74,11 @@ impl Service {
     async fn status_changed(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;
     #[zbus(signal)]
     async fn alert_raised(emitter: &zbus::object_server::SignalEmitter<'_>, title: String, body: String) -> zbus::Result<()>;
+}
+
+/// Announces fresh statuses to clients.
+pub async fn announce_status(conn: &zbus::Connection) {
+    if let Ok(i) = conn.object_server().interface::<_, Service>(OBJECT_PATH).await { let _ = Service::status_changed(i.signal_emitter()).await; }
 }
 
 /// Best effort desktop notification through the standard freedesktop service.

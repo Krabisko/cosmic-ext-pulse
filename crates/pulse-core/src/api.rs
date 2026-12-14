@@ -57,6 +57,9 @@ impl Api {
     // ---- status ----
     pub fn status(&self) -> Vec<MachineStatus> { self.latest.read().unwrap().clone() }
 
+    /// Replaces the latest statuses without checking anything (demo mode).
+    pub fn set_status(&self, s: Vec<MachineStatus>) { *self.latest.write().unwrap() = s; }
+
     pub async fn refresh(&self, now: i64) -> Round {
         let r = self.engine.run_round(now).await;
         *self.latest.write().unwrap() = r.statuses.clone();
