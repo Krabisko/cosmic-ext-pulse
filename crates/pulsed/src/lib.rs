@@ -87,7 +87,7 @@ pub async fn announce_status(conn: &zbus::Connection) {
 /// Best effort desktop notification through the standard freedesktop service.
 async fn desktop_notify(conn: &zbus::Connection, title: &str, body: &str) {
     let Ok(p) = zbus::Proxy::new(conn, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications").await else { return };
-    let hints: std::collections::HashMap<&str, zbus::zvariant::Value> = [("urgency", zbus::zvariant::Value::U8(2))].into();
+    let hints: std::collections::HashMap<&str, zbus::Variant> = [("urgency", zbus::Variant::U8(2))].into();
     let _: zbus::Result<u32> = p.call("Notify", &("Pulse", 0u32, "network-wired-disconnected-symbolic", title, body, Vec::<&str>::new(), hints, 0i32)).await;
 }
 

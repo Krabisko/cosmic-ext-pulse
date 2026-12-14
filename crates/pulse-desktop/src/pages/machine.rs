@@ -413,7 +413,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
         .push(widget::Row::new().push(widget::button::text("← Back").on_press(Message::Back)))
         .push(tabs(d, m));
     if let Some(c) = confirm_bar(&tn, d, &m.name) { col = col.push(c); }
-    if let Some(n) = &d.note { if !n.is_empty() { col = col.push(pill(n.clone(), Tone::Accent)); } }
+    if let Some(n) = &d.note && !n.is_empty() { col = col.push(pill(n.clone(), Tone::Accent)); }
     col = col.push(match d.tab {
         Tab::Overview => overview(app, &tn, m),
         Tab::Edit => editor(d, &tn),
@@ -434,8 +434,8 @@ mod tests {
     #[test]
     fn civil_dates_match_known_days() {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
-        assert_eq!(civil_from_days(20_436), (2026, 1, 1));
-        assert_eq!(civil_from_days(20_436 + 31 + 28 + 31 + 30 + 31 + 30 + 31 + 31 + 30 + 31 + 30 + 13), (2026, 12, 14));
+        assert_eq!(civil_from_days(20_454), (2026, 1, 1));
+        assert_eq!(civil_from_days(20_454 + 334 + 13), (2026, 12, 14));
         assert_eq!(civil_from_days(-1), (1969, 12, 31));
         assert_eq!(civil_from_days(19_782), (2024, 2, 29));
     }

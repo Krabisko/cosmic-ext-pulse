@@ -55,9 +55,8 @@ impl<M: Clone> canvas::Program<M, cosmic::Theme> for TerminalView<'_, M> {
                 (c != self.buffer.columns() || r != self.buffer.lines()).then(|| Action::publish((self.on_resize)(c, r)))
             }
             Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, text, .. }) if self.focused => {
-                if modifiers.control() && modifiers.shift() {
-                    if let Key::Character(c) = key && c.eq_ignore_ascii_case("v") { return Some(Action::publish(self.on_paste.clone()).and_capture()); }
-                }
+                if modifiers.control() && modifiers.shift()
+                    && let Key::Character(c) = key && c.eq_ignore_ascii_case("v") { return Some(Action::publish(self.on_paste.clone()).and_capture()); }
                 let bytes = encode(key, *modifiers, text.as_deref())?;
                 Some(Action::publish((self.on_input)(bytes)).and_capture())
             }
@@ -78,7 +77,7 @@ impl<M: Clone> canvas::Program<M, cosmic::Theme> for TerminalView<'_, M> {
             let mut run = String::new();
             let mut run_start = 0usize;
             let mut run_fg = tn.on_surface;
-            let mut flush = |f: &mut Frame, run: &mut String, start: usize, fg: Color| {
+            let flush = |f: &mut Frame, run: &mut String, start: usize, fg: Color| {
                 if !run.trim().is_empty() {
                     f.fill_text(Text { content: std::mem::take(run), position: Point::new(start as f32 * CELL_W, y + 1.0), color: fg, size: Pixels(FONT_PX), font: cosmic::font::mono(), ..Text::default() });
                 }

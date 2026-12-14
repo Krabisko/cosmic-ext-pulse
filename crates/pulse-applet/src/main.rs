@@ -16,6 +16,8 @@ use std::sync::Arc;
 
 const ID: &str = "com.krabisko.PulseApplet";
 
+type Job = Box<dyn FnOnce(Arc<Client>) -> std::pin::Pin<Box<dyn std::future::Future<Output = String> + Send>> + Send>;
+
 /// What the panel icon should say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Summary { NoService, AllUp, SomeDown, Empty }
@@ -101,7 +103,7 @@ impl cosmic::Application for Applet {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
-        let call = |c: Option<Arc<Client>>, f: Box<dyn FnOnce(Arc<Client>) -> std::pin::Pin<Box<dyn std::future::Future<Output = String> + Send>> + Send>| match c {
+        let call = |c: Option<Arc<Client>>, f: Job| match c {
             Some(c) => cosmic::task::future(async move { Message::Done(f(c).await) }),
             None => Task::none(),
         };

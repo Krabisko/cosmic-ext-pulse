@@ -185,7 +185,7 @@ mod truenas {
         let ck = rcgen::generate_simple_self_signed(vec!["localhost".to_string(), "127.0.0.1".to_string()]).unwrap();
         let cert = rustls::pki_types::CertificateDer::from(ck.cert.der().to_vec());
         let key = rustls::pki_types::PrivateKeyDer::try_from(ck.signing_key.serialize_der()).unwrap();
-        let cfg = rustls::ServerConfig::builder().with_no_client_auth().with_single_cert(vec![cert], key).unwrap();
+        let cfg = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![cert], key).unwrap();
         let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(cfg));
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = l.local_addr().unwrap().port();
@@ -194,4 +194,23 @@ mod truenas {
         assert_eq!(services::summary(&h, &tm(port, true), Some("1-good")).await.as_deref(), Some("TrueNAS: NAS online · 1 alert"));
         assert_eq!(services::summary(&h, &tm(port, true), Some("1-good")).await.as_deref(), Some("TrueNAS: NAS online · 1 alert"));
     }
+}
+
+#[tokio::test]
+async fn a_reply_that_is_not_json_becomes_a_short_line_and_never_panics() {
+    let s = serve_http(|_| Resp::ok("<html>captive portal</html>")).await;
+    for c in ["JELLYFIN", "PLEX", "HOME_ASSISTANT", "SONARR", "PROXMOX", "OPNSENSE", "PIHOLE"] {
+        let line = services::summary(&http(), &m(c, s.port), Some("1-x:y@pve!t=s")).await.unwrap();
+        assert!(line.ends_with(": no answer") || line.contains("wrong token"), "{c}: {line}");
+    }
+}
+
+#[tokio::test]
+async fn a_token_is_only_sent_to_the_address_the_user_typed_even_when_the_service_redirects() {
+    let other = serve_http(|_| Resp::ok("[]")).await;
+    let oport = other.port;
+    let s = serve_http(move |_| Resp { status: 302, headers: vec![("Location".into(), format!("http://127.0.0.1:{oport}/Sessions"))], body: String::new() }).await;
+    let line = services::summary(&http(), &m("JELLYFIN", s.port), Some("secret-token")).await.unwrap();
+    assert_eq!(line, "Jellyfin: HTTP 302");
+    assert!(other.seen.lock().unwrap().is_empty(), "the token must not reach the redirect target");
 }

@@ -1,5 +1,5 @@
 use crate::app::{App, Message};
-use crate::metrics::{self, Layout};
+use crate::metrics::{self};
 use crate::ui::{GAP, PAD, series_color};
 use cosmic::iced::{Alignment, Length};
 use cosmic::prelude::*;

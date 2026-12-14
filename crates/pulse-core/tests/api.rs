@@ -102,3 +102,14 @@ fn switching_the_active_homelab_changes_which_machines_are_listed() {
     assert_eq!(a.machines().unwrap().iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), vec!["cabin"]);
     assert!(a.set_active_lab(9999).is_err());
 }
+
+#[test]
+fn a_locked_secret_store_blocks_tokens_and_keys_and_nothing_is_written_to_disk() {
+    let engine = Arc::new(pulse_core::engine::Engine::new(Arc::new(Db::open_memory().unwrap()), Arc::new(MemoryStore::locked())));
+    let a = Api::new(engine);
+    let id = a.put_machine(Machine { connector: "JELLYFIN".into(), ..mach("jf") }).unwrap();
+    assert!(a.set_token(id, Some("key")).is_err());
+    assert!(a.public_keys().is_err());
+    assert!(a.setup_script(ScriptKind::Pc, "pulsesleep", "").is_err());
+    assert!(!a.has_token(id));
+}

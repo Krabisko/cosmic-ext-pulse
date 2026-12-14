@@ -47,7 +47,6 @@ pub enum PageMsg {
     Script(Result<String, String>),
     CopyScript,
     Pause(u32),
-    Open(String),
 }
 
 #[derive(Default)]
@@ -213,7 +212,6 @@ impl App {
                     return cosmic::task::future(async move { let r = c.pause_dns(Some(s).filter(|s| *s > 0)).await; Message::Page(PageMsg::Note(match r { Ok(v) if v.is_empty() => "No Pi-hole is set up".into(), Ok(v) => v.join(" · "), Err(e) => e.to_string() })) });
                 }
             }
-            PageMsg::Open(u) => { if u.starts_with("http") { let _ = std::process::Command::new("xdg-open").arg(u).spawn(); } }
         }
         Task::none()
     }

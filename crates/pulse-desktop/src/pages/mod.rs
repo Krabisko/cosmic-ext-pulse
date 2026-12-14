@@ -15,6 +15,3 @@ pub fn error_view(e: &str) -> Element<'_, Message> {
         .center(cosmic::iced::Length::Fill).into()
 }
 
-pub fn placeholder(p: &Page) -> Element<'_, Message> {
-    widget::container(widget::text::title3(format!("{p:?} is coming next"))).center(cosmic::iced::Length::Fill).into()
-}

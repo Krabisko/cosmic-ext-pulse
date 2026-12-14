@@ -38,7 +38,7 @@ pub fn statuses(api: &Api, t: f32, now: i64) -> Vec<MachineStatus> {
     api.machines().unwrap_or_default().into_iter().enumerate().map(|(i, mc)| {
         let up = mc.name != "Laptop";
         let ph = i as f32 * 1.3;
-        let stats = (up && (mc.ssh_user != "" )).then(|| Stats {
+        let stats = (up && (!mc.ssh_user.is_empty())).then(|| Stats {
             cpu_pct: wave(t, 23.0, 4.0, 55.0, ph) as f64,
             mem_used_kb: (wave(t, 90.0, 14.0, 22.0, ph) * 1024.0 * 1024.0) as u64,
             mem_total_kb: (if mc.name == "Atlas" { 62.0 } else { 32.0 } * 1024.0 * 1024.0) as u64,

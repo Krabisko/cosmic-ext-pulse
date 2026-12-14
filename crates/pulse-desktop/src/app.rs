@@ -173,7 +173,6 @@ impl cosmic::Application for App {
                 Page::Scan => pages::other::scan(self),
                 Page::Settings => pages::other::settings(self),
                 Page::Help => pages::other::help(self),
-                other => pages::placeholder(other),
             }
         };
         let toast: Element<'_, Message> = match &self.toast {

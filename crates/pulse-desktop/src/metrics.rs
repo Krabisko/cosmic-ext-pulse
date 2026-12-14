@@ -27,7 +27,6 @@ impl Layout {
         l
     }
     pub fn to_json(&self) -> String { serde_json::to_string(self).unwrap_or_default() }
-    pub fn visible(&self) -> Vec<&str> { self.order.iter().filter(|m| !self.hidden.contains(m)).map(String::as_str).collect() }
     /// Moves a tile one place left (`dir` -1) or right (+1) among all tiles. Hidden ones keep their slot.
     pub fn shift(&mut self, id: &str, dir: i32) {
         if let Some(i) = self.order.iter().position(|m| m == id) {
@@ -71,6 +70,7 @@ mod tests {
     use super::*;
     use pulse_core::stats::Stats;
 
+    #[allow(clippy::too_many_arguments)]
     fn st(id: i64, name: &str, up: bool, lat: u64, cpu: f64, temp: Option<i32>, used: u64, total: u64, rx: u64, tx: u64) -> MachineStatus {
         MachineStatus { id, name: name.into(), up, latency_ms: up.then_some(lat), method: None, via_away: false, checked_at: 0, error: None, service: None,
             stats: up.then_some(Stats { cpu_pct: cpu, mem_used_kb: used, mem_total_kb: total, temp_c: temp, rx_bps: rx, tx_bps: tx, specs: None }) }
@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn nothing_up_gives_no_numbers_not_zeroes() {
-        let v = vec![st(1, "a", false, 0, 0.0, None, 0, 0, 0, 0)];
+        let v = [st(1, "a", false, 0, 0.0, None, 0, 0, 0, 0)];
         let s: Vec<&MachineStatus> = v.iter().collect();
         assert_eq!((hottest(&s), avg_response(&s), avg_cpu(&s)), (None, None, None));
         assert_eq!(traffic(&s), (0, 0));
@@ -101,7 +101,7 @@ mod tests {
 
     #[test]
     fn layout_defaults_all_tiles_and_repairs_stored_json() {
-        assert_eq!(Layout::default().visible().len(), 6);
+        assert_eq!(Layout::default().order.len(), 6);
         let l = Layout::parse(r#"{"order":["mem","bogus","cpu"],"hidden":["cpu","nope"]}"#);
         assert_eq!(l.order, vec!["mem", "cpu", "hottest", "response", "down", "up"]);
         assert_eq!(l.hidden, vec!["cpu"]);
@@ -116,8 +116,8 @@ mod tests {
         l.shift("mem", -1);
         assert_eq!(l.order[0], "mem", "cannot move past the start");
         l.hide("cpu");
-        assert!(!l.visible().contains(&"cpu"));
+        assert!(l.hidden.contains(&"cpu".to_string()));
         l.show("cpu");
-        assert!(l.visible().contains(&"cpu"));
+        assert!(!l.hidden.contains(&"cpu".to_string()));
     }
 }

@@ -54,7 +54,10 @@ pub enum ShellMsg {
 }
 
 #[derive(Clone)]
-pub struct Files { pub session: Arc<UserSession>, pub sftp: Arc<Sftp>, pub home: String }
+pub struct Files {
+    /// Held only to keep the SSH connection alive for as long as the file browser is open.
+    #[allow(dead_code)]
+    pub session: Arc<UserSession>, pub sftp: Arc<Sftp>, pub home: String }
 
 impl std::fmt::Debug for Files { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Files({})", self.home) } }
 

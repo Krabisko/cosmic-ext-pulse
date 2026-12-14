@@ -49,41 +49,6 @@ impl SecretStore for MemoryStore {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn memory_store_round_trip_and_delete() {
-        let s = MemoryStore::default();
-        assert_eq!(s.get("a").unwrap(), None);
-        s.put("a", b"secret").unwrap();
-        assert_eq!(s.get("a").unwrap().as_deref(), Some(&b"secret"[..]));
-        s.put("a", b"new").unwrap();
-        assert_eq!(s.get("a").unwrap().as_deref(), Some(&b"new"[..]));
-        s.delete("a").unwrap();
-        assert_eq!(s.get("a").unwrap(), None);
-    }
-
-    /// Needs a running, unlocked Secret Service: `cargo test -- --ignored secret_service`.
-    #[test]
-    #[ignore]
-    fn secret_service_round_trip() {
-        let s = SecretService;
-        s.put("pulse-test", b"s3cr3t").unwrap();
-        assert_eq!(s.get("pulse-test").unwrap().as_deref(), Some(&b"s3cr3t"[..]));
-        s.delete("pulse-test").unwrap();
-        assert_eq!(s.get("pulse-test").unwrap(), None);
-    }
-
-    #[test]
-    fn locked_store_reports_locked_and_never_stores() {
-        let s = MemoryStore::locked();
-        assert!(matches!(s.put("a", b"x"), Err(SecretError::Locked)));
-        assert!(matches!(s.get("a"), Err(SecretError::Locked)));
-    }
-}
-
 /// The desktop's Secret Service (KWallet or GNOME Keyring). Locked or missing service gives `SecretError::Locked`; nothing is written elsewhere.
 pub struct SecretService;
 
@@ -138,5 +103,40 @@ impl SecretStore for SecretService {
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_store_round_trip_and_delete() {
+        let s = MemoryStore::default();
+        assert_eq!(s.get("a").unwrap(), None);
+        s.put("a", b"secret").unwrap();
+        assert_eq!(s.get("a").unwrap().as_deref(), Some(&b"secret"[..]));
+        s.put("a", b"new").unwrap();
+        assert_eq!(s.get("a").unwrap().as_deref(), Some(&b"new"[..]));
+        s.delete("a").unwrap();
+        assert_eq!(s.get("a").unwrap(), None);
+    }
+
+    /// Needs a running, unlocked Secret Service: `cargo test -- --ignored secret_service`.
+    #[test]
+    #[ignore]
+    fn secret_service_round_trip() {
+        let s = SecretService;
+        s.put("pulse-test", b"s3cr3t").unwrap();
+        assert_eq!(s.get("pulse-test").unwrap().as_deref(), Some(&b"s3cr3t"[..]));
+        s.delete("pulse-test").unwrap();
+        assert_eq!(s.get("pulse-test").unwrap(), None);
+    }
+
+    #[test]
+    fn locked_store_reports_locked_and_never_stores() {
+        let s = MemoryStore::locked();
+        assert!(matches!(s.put("a", b"x"), Err(SecretError::Locked)));
+        assert!(matches!(s.get("a"), Err(SecretError::Locked)));
     }
 }

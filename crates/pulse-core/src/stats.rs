@@ -84,6 +84,6 @@ mod tests {
     #[test]
     fn line_formats_like_the_phone() {
         let s = parse_stats("cpu=12.3 mem_used=9500000 mem_total=65000000 temp=54 rx=1200000 tx=80000").unwrap();
-        assert_eq!(s.line(), "CPU 12% · RAM 9.1/62 GB · 54 °C · ↓1.2 MB/s · ↑80 kB/s".replace(" · ↑", " · ↑"));
+        assert_eq!(s.line(), "CPU 12% · RAM 9.1/62 GB · 54 °C · ↓1.2 MB/s · ↑80 kB/s");
     }
 }
