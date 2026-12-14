@@ -1,5 +1,8 @@
 //! Pulse Desktop core: all logic, no UI.
 
+pub mod db;
+pub mod model;
+
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
