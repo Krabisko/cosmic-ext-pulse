@@ -50,6 +50,8 @@ pub enum ShellMsg {
     MakeFolder,
     Remove(String),
     ConfirmRemove(bool),
+    DeleteDirs(Vec<String>),
+    AllowDelete(bool),
     Done(Result<String, String>),
 }
 
@@ -75,6 +77,8 @@ pub struct ShellState {
     pub local_dir: String,
     pub folder_name: String,
     pub pending_remove: Option<String>,
+    /// Folders on this machine where delete is switched on (saved in the `ui.delete_dirs.<id>` setting). Empty by default.
+    pub delete_dirs: Vec<String>,
     pub note: Option<String>,
 }
 
@@ -92,13 +96,20 @@ impl ShellState {
 impl Default for ShellState {
     fn default() -> Self {
         let home = std::env::var("HOME").unwrap_or_default();
-        ShellState { owner: 0, buffer: TermBuffer::new(100, 28), tx: None, status: String::new(), open: false, files: None, path: String::new(), entries: vec![], upload_path: String::new(), local_dir: format!("{home}/Downloads"), folder_name: String::new(), pending_remove: None, note: None }
+        ShellState { owner: 0, buffer: TermBuffer::new(100, 28), tx: None, status: String::new(), open: false, files: None, path: String::new(), entries: vec![], upload_path: String::new(), local_dir: format!("{home}/Downloads"), folder_name: String::new(), pending_remove: None, delete_dirs: vec![], note: None }
     }
 }
 
 fn data_db() -> Option<Arc<Db>> {
     let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
     Db::open(&base.join("homelab-pulse-desktop").join("pulse.db")).ok().map(Arc::new)
+}
+
+/// Delete buttons show only inside folders the user switched delete on for. `..` and the root never qualify.
+pub fn delete_allowed(allowed: &[String], path: &str) -> bool {
+    if path.split('/').any(|c| c == "..") { return false; }
+    let p = path.trim_end_matches('/');
+    allowed.iter().map(|a| a.trim_end_matches('/')).filter(|a| !a.is_empty()).any(|a| p == a || p.starts_with(&format!("{a}/")))
 }
 
 fn join(dir: &str, name: &str) -> String { if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") } }
@@ -179,7 +190,12 @@ impl App {
                 self.shell.note = None;
                 let home = f.home.clone();
                 self.shell.files = Some(f);
-                return self.update_shell(ShellMsg::Cd(home));
+                let id = self.shell.owner;
+                let load = match self.client.clone() {
+                    Some(c) => cosmic::task::future(async move { wrap(ShellMsg::DeleteDirs(c.setting(&format!("ui.delete_dirs.{id}")).await.ok().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default())) }),
+                    None => Task::none(),
+                };
+                return Task::batch([load, self.update_shell(ShellMsg::Cd(home))]);
             }
             ShellMsg::FilesConnected(Err(e)) => self.shell.note = Some(e),
             ShellMsg::Cd(p) => {
@@ -220,10 +236,21 @@ impl App {
                 self.shell.folder_name.clear();
                 return cosmic::task::future(async move { wrap(ShellMsg::Done(f.sftp.mkdir(&path).await.map(|_| format!("Created {name}")).map_err(|e| e.to_string()))) });
             }
-            ShellMsg::Remove(name) => self.shell.pending_remove = Some(name),
+            ShellMsg::DeleteDirs(d) => self.shell.delete_dirs = d,
+            ShellMsg::AllowDelete(on) => {
+                let path = self.shell.path.trim_end_matches('/').to_string();
+                if path.is_empty() { self.shell.note = Some("Delete cannot be switched on for the root folder".into()); return Task::none(); }
+                self.shell.delete_dirs.retain(|d| d.trim_end_matches('/') != path);
+                if on { self.shell.delete_dirs.push(path); }
+                self.shell.pending_remove = None;
+                let (id, json) = (self.shell.owner, serde_json::to_string(&self.shell.delete_dirs).unwrap_or_default());
+                return match self.client.clone() { Some(c) => cosmic::task::future(async move { let _ = c.set_setting(&format!("ui.delete_dirs.{id}"), &json).await; wrap(ShellMsg::Done(Ok(if on { "Delete is on in this folder".into() } else { "Delete is off".into() }))) }), None => Task::none() };
+            }
+            ShellMsg::Remove(name) => { if delete_allowed(&self.shell.delete_dirs, &self.shell.path) { self.shell.pending_remove = Some(name) } else { self.shell.note = Some("Delete is off in this folder".into()) } }
             ShellMsg::ConfirmRemove(false) => self.shell.pending_remove = None,
             ShellMsg::ConfirmRemove(true) => {
                 let Some(name) = self.shell.pending_remove.take() else { return Task::none() };
+                if !delete_allowed(&self.shell.delete_dirs, &self.shell.path) { return Task::none(); }
                 let Some(f) = self.shell.files.clone() else { return Task::none() };
                 let is_dir = self.shell.entries.iter().find(|e| e.name == name).is_some_and(|e| e.is_dir);
                 let path = join(&self.shell.path, &name);
@@ -288,6 +315,8 @@ pub fn files_tab(app: &App) -> Element<'_, Message> {
             .push(widget::button::standard("Cancel").on_press(w(ShellMsg::ConfirmRemove(false))))
             .push(widget::button::destructive("Delete").on_press(w(ShellMsg::ConfirmRemove(true)))), tn.radius.l).padding(14).width(Length::Fill));
     }
+    let can_delete = delete_allowed(&s.delete_dirs, &s.path);
+    col = col.push(widget::settings::item("Allow delete in this folder (off by default)", widget::toggler(can_delete).on_toggle(move |b| w(ShellMsg::AllowDelete(b)))));
     let mut list = widget::Column::new().spacing(4);
     for e in &s.entries {
         let name = e.name.clone();
@@ -299,7 +328,7 @@ pub fn files_tab(app: &App) -> Element<'_, Message> {
             })
             .push(widget::Space::new().width(Length::Fill));
         if !e.is_dir { r = r.push(widget::text::caption(human(e.size))).push(widget::button::standard("Download").on_press(w(ShellMsg::Download(name.clone())))); }
-        r = r.push(widget::button::destructive("Delete").on_press(w(ShellMsg::Remove(name))));
+        if can_delete { r = r.push(widget::button::destructive("Delete").on_press(w(ShellMsg::Remove(name)))); }
         list = list.push(r);
     }
     col = col.push(widgets::card(widget::scrollable(list).height(Length::Fixed(360.0)), tn.radius.l).padding(14).width(Length::Fill));
@@ -333,6 +362,21 @@ mod tests {
         assert!(!s.open && s.tx.is_none() && s.path.is_empty());
         assert_eq!(s.buffer.line_text(0), "");
         assert_eq!(s.owner, 2);
+    }
+
+    #[test]
+    fn delete_is_off_unless_the_folder_or_a_parent_is_allowed() {
+        let none: Vec<String> = vec![];
+        assert!(!delete_allowed(&none, "/home/u/tmp"));
+        let a = vec!["/home/u/tmp".to_string()];
+        assert!(delete_allowed(&a, "/home/u/tmp"));
+        assert!(delete_allowed(&a, "/home/u/tmp/sub/deeper"));
+        assert!(delete_allowed(&a, "/home/u/tmp/"));
+        assert!(!delete_allowed(&a, "/home/u/tmp2"), "a sibling with the same prefix is not inside");
+        assert!(!delete_allowed(&a, "/home/u"));
+        assert!(!delete_allowed(&a, "/home/u/tmp/../secret"), "no walking out with ..");
+        assert!(!delete_allowed(&["/".to_string()], "/etc"), "the root is never a delete folder");
+        assert!(!delete_allowed(&["".to_string()], "/etc"));
     }
 
     #[test]
