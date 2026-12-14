@@ -23,6 +23,8 @@ const MIGRATIONS: &[&str] = &[
         actions INTEGER NOT NULL DEFAULT 0, alt_host TEXT NOT NULL DEFAULT '',
         homelab_id INTEGER NOT NULL DEFAULT 1 REFERENCES homelabs(id) ON DELETE CASCADE);
      CREATE INDEX machines_lab ON machines(homelab_id, sort_order, name);",
+    // 2: remembered host keys and certificates (trust on first use)
+    "CREATE TABLE pins (kind TEXT NOT NULL, host_port TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (kind, host_port));",
 ];
 
 pub struct Db {
@@ -140,6 +142,18 @@ impl Db {
                 Ok(m.id)
             }
         })
+    }
+
+    pub fn pin_get(&self, kind: &str, host_port: &str) -> Result<Option<String>> {
+        self.with(|c| c.query_row("SELECT value FROM pins WHERE kind=? AND host_port=?", [kind, host_port], |r| r.get(0)).optional())
+    }
+
+    pub fn pin_put(&self, kind: &str, host_port: &str, value: &str) -> Result<()> {
+        self.with(|c| c.execute("INSERT INTO pins (kind,host_port,value) VALUES (?,?,?) ON CONFLICT(kind,host_port) DO UPDATE SET value=excluded.value", [kind, host_port, value]).map(|_| ()))
+    }
+
+    pub fn pin_delete(&self, kind: &str, host_port: &str) -> Result<()> {
+        self.with(|c| c.execute("DELETE FROM pins WHERE kind=? AND host_port=?", [kind, host_port]).map(|_| ()))
     }
 
     pub fn delete_machine(&self, id: i64) -> Result<()> {

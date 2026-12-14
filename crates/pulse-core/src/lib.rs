@@ -4,6 +4,8 @@ pub mod db;
 pub mod model;
 pub mod reach;
 pub mod route;
+pub mod secrets;
+pub mod ssh;
 pub mod stats;
 pub mod wake;
 
