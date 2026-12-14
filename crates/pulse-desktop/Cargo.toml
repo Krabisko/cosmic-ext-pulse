@@ -7,8 +7,4 @@ license.workspace = true
 [dependencies]
 pulse-core = { path = "../pulse-core" }
 
-[dependencies.libcosmic]
-git = "https://github.com/pop-os/libcosmic"
-rev = "8fa46ccd444ca6521ce247ef62c63f9e207348e5"
-default-features = false
-features = ["winit", "tokio", "wayland", "wgpu", "a11y", "multi-window", "surface-message", "dbus-config", "xdg-portal"]
+libcosmic.workspace = true

@@ -5252,6 +5252,7 @@ name = "pulse-ui"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
+ "libcosmic",
 ]
 
 [[package]]
