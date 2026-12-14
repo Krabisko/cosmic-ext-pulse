@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 getrandom = { version = "0.4", features = ["sys_rng"] }
+oo7 = "0.7.3"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 russh = "0.66.1"
 serde = { version = "1.0.230", features = ["derive"] }
