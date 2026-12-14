@@ -5,10 +5,10 @@ use russh::keys::PrivateKey;
 use std::sync::Arc;
 use std::time::Duration;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Action { pub name: String, pub description: String }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ActionResult { pub output: String, pub exit: Option<i32> }
 
 /// `[A-Za-z0-9][A-Za-z0-9._-]*`

@@ -1,0 +1,13 @@
+[Unit]
+Description=Pulse Desktop background service (checks, alerts, history)
+After=graphical-session.target dbus.socket
+
+[Service]
+Type=dbus
+BusName=com.krabisko.PulseDesktop
+ExecStart=/usr/bin/pulsed
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=com.krabisko.PulseDesktop
+Exec=/usr/bin/pulsed
+SystemdService=pulsed.service

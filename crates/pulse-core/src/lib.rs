@@ -4,6 +4,7 @@ pub mod actions;
 pub mod api;
 pub mod alerts;
 pub mod backup;
+pub mod client;
 pub mod connectors;
 pub mod db;
 pub mod discover;
@@ -32,3 +33,4 @@ mod tests {
         assert_eq!(super::version(), env!("CARGO_PKG_VERSION"));
     }
 }
+pub use zbus;
