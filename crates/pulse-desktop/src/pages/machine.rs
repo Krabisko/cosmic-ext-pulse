@@ -18,7 +18,7 @@ use pulse_ui::widgets::{self, Tone, dot, inset, pill};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tab { Overview, Edit, Actions, Guests, History }
+pub enum Tab { Overview, Edit, Actions, Guests, History, Terminal, Files }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field { Name, Host, AltHost, Mac, SshUser, SshPort, CheckPort, WebUrl, Specs, ConnectorUrl, TermUser }
@@ -78,6 +78,7 @@ pub enum DetailMsg {
     Yes,
     No,
     OpenWeb,
+    Shell(crate::pages::shell::ShellMsg),
 }
 
 fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) }
@@ -182,6 +183,7 @@ impl App {
                     None => {}
                 }
             }
+            DetailMsg::Shell(m) => return self.update_shell(m),
             DetailMsg::OpenWeb => {
                 let url = d.draft.web_url.trim().to_string();
                 if url.starts_with("http://") || url.starts_with("https://") { let _ = std::process::Command::new("xdg-open").arg(url).spawn(); }
@@ -208,6 +210,7 @@ fn tabs<'a>(d: &Detail, m: &Machine) -> Element<'a, Message> {
     if m.actions { list.push((Tab::Actions, "Actions")); }
     if m.connector == "PROXMOX" { list.push((Tab::Guests, "Guests")); }
     list.push((Tab::History, "History"));
+    if !m.term_user.is_empty() { list.push((Tab::Terminal, "Terminal")); list.push((Tab::Files, "Files")); }
     let mut row = widget::Row::new().spacing(8);
     for (t, label) in list {
         let b = if d.tab == t { widget::button::suggested(label) } else { widget::button::standard(label) };
@@ -417,6 +420,8 @@ pub fn view(app: &App) -> Element<'_, Message> {
         Tab::Actions => actions_tab(d, &tn),
         Tab::Guests => guests_tab(d, &tn),
         Tab::History => history_tab(d, &tn),
+        Tab::Terminal => crate::pages::shell::terminal_tab(app),
+        Tab::Files => crate::pages::shell::files_tab(app),
     });
     if let Some(o) = &d.output { col = col.push(widgets::card(widget::text::monotext(o.clone()), tn.radius.l).padding(14).width(Length::Fill)); }
     widget::scrollable(col).into()

@@ -2,6 +2,7 @@ use crate::conn::{self, Snapshot};
 use crate::metrics;
 use crate::pages::machine::{Detail, DetailMsg};
 use crate::pages::other::{Other, PageMsg};
+use crate::pages::shell::ShellState;
 use crate::pages::{self, Page};
 use cosmic::app::{Core, Task};
 use cosmic::iced::{Length, Subscription};
@@ -29,6 +30,7 @@ pub struct App {
     pub search: String,
     pub detail: Option<Detail>,
     pub other: Other,
+    pub shell: ShellState,
     start: Option<String>,
     nav: nav_bar::Model,
 }
@@ -78,7 +80,7 @@ impl cosmic::Application for App {
         nav.activate_position(0);
         let mut app = App {
             core, client: None, error: None, machines: vec![], homelabs: vec![], active_lab: 1, statuses: HashMap::new(),
-            page: Page::Dashboard, toast: None, layout: metrics::Layout::default(), edit_metrics: false, tree_view: false, search: String::new(), detail: None, other: Other::default(), start: std::env::var("PULSE_START").ok(), nav,
+            page: Page::Dashboard, toast: None, layout: metrics::Layout::default(), edit_metrics: false, tree_view: false, search: String::new(), detail: None, other: Other::default(), shell: ShellState::default(), start: std::env::var("PULSE_START").ok(), nav,
         };
         let id = app.core.main_window_id().unwrap();
         let title = app.set_window_title("Pulse".into(), id);
@@ -202,8 +204,15 @@ impl App {
                 let name = it.next().unwrap_or("");
                 let Some(id) = self.machines.iter().find(|m| m.name.eq_ignore_ascii_case(name)).map(|m| m.id) else { return Task::none() };
                 let t = self.open_detail(id);
-                let tab = match it.next() { Some("edit") => Some(pages::machine::Tab::Edit), Some("history") => Some(pages::machine::Tab::History), Some("actions") => Some(pages::machine::Tab::Actions), Some("guests") => Some(pages::machine::Tab::Guests), _ => None };
-                match tab { Some(tab) => Task::batch([t, self.update_detail(pages::machine::DetailMsg::Tab(tab))]), None => t }
+                let tab = match it.next() { Some("edit") => Some(pages::machine::Tab::Edit), Some("history") => Some(pages::machine::Tab::History), Some("actions") => Some(pages::machine::Tab::Actions), Some("guests") => Some(pages::machine::Tab::Guests), Some("terminal") => Some(pages::machine::Tab::Terminal), Some("files") => Some(pages::machine::Tab::Files), _ => None };
+                match tab {
+                    Some(tab) => {
+                        let mut v = vec![t, self.update_detail(pages::machine::DetailMsg::Tab(tab))];
+                        if std::env::var_os("PULSE_AUTOTERM").is_some() { v.push(self.update_shell(match tab { pages::machine::Tab::Files => pages::shell::ShellMsg::FilesConnect, _ => pages::shell::ShellMsg::OpenTerm })); }
+                        Task::batch(v)
+                    }
+                    None => t,
+                }
             }
             Some(p) => {
                 let page = match p { "alerts" => Page::Alerts, "analytics" => Page::Analytics, "scan" => Page::Scan, "settings" => Page::Settings, "help" => Page::Help, _ => Page::Dashboard };

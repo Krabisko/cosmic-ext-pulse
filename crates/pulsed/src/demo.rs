@@ -23,6 +23,10 @@ pub fn seed(api: &Api) {
         m("Minecraft", MachineKind::Container, "192.168.1.7", |_| {}),
     ];
     for r in rows { let _ = api.put_machine(r); }
+    // PULSE_DEMO_SSH_PORT=NNNN adds a machine that points at a local test sshd, to try the terminal and files tabs.
+    if let Some(port) = std::env::var("PULSE_DEMO_SSH_PORT").ok().and_then(|p| p.parse().ok()) {
+        let _ = api.put_machine(m("Sandbox", MachineKind::RaspberryPi, "127.0.0.1", |m| { m.ssh_port = port; m.check_port = port; m.term_user = std::env::var("USER").unwrap_or_default().to_lowercase(); }));
+    }
 }
 
 fn wave(t: f32, period: f32, lo: f32, hi: f32, phase: f32) -> f32 {

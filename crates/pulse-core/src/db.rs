@@ -70,6 +70,7 @@ impl Db {
 
     fn init(conn: Connection) -> Result<Db> {
         conn.pragma_update(None, "foreign_keys", true)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         let db = Db { conn: Mutex::new(conn) };
         db.migrate()?;
         Ok(db)

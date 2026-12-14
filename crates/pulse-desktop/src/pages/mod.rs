@@ -1,6 +1,7 @@
 pub mod dashboard;
 pub mod machine;
 pub mod other;
+pub mod shell;
 
 use crate::app::Message;
 use cosmic::prelude::*;
