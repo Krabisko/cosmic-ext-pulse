@@ -1,4 +1,5 @@
 //! SQLite storage with `user_version` migrations.
+use crate::history::Check;
 use crate::model::{Homelab, Machine, MachineKind};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::path::Path;
@@ -25,6 +26,9 @@ const MIGRATIONS: &[&str] = &[
      CREATE INDEX machines_lab ON machines(homelab_id, sort_order, name);",
     // 2: remembered host keys and certificates (trust on first use)
     "CREATE TABLE pins (kind TEXT NOT NULL, host_port TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (kind, host_port));",
+    // 3: uptime history
+    "CREATE TABLE checks (id INTEGER PRIMARY KEY AUTOINCREMENT, machine_id INTEGER NOT NULL REFERENCES machines(id) ON DELETE CASCADE, at INTEGER NOT NULL, up INTEGER NOT NULL);
+     CREATE INDEX checks_machine_at ON checks(machine_id, at);",
 ];
 
 impl std::fmt::Debug for Db {
@@ -146,6 +150,30 @@ impl Db {
                 Ok(m.id)
             }
         })
+    }
+
+    pub fn insert_check(&self, machine: i64, at: i64, up: bool) -> Result<()> {
+        self.with(|c| c.execute("INSERT INTO checks (machine_id,at,up) VALUES (?,?,?)", params![machine, at, up]).map(|_| ()))
+    }
+
+    pub fn last_check(&self, machine: i64) -> Result<Option<Check>> {
+        self.with(|c| c.query_row("SELECT at,up FROM checks WHERE machine_id=? ORDER BY at DESC, id DESC LIMIT 1", [machine], |r| Ok(Check { at: r.get(0)?, up: r.get(1)? })).optional())
+    }
+
+    /// Samples since `since` (ms), oldest first.
+    pub fn checks_since(&self, machine: i64, since: i64) -> Result<Vec<Check>> {
+        self.with(|c| {
+            let mut s = c.prepare("SELECT at,up FROM checks WHERE machine_id=? AND at>=? ORDER BY at, id")?;
+            s.query_map(params![machine, since], |r| Ok(Check { at: r.get(0)?, up: r.get(1)? }))?.collect()
+        })
+    }
+
+    pub fn prune_checks(&self, before: i64) -> Result<()> {
+        self.with(|c| c.execute("DELETE FROM checks WHERE at<?", [before]).map(|_| ()))
+    }
+
+    pub fn delete_checks_for(&self, machine: i64) -> Result<()> {
+        self.with(|c| c.execute("DELETE FROM checks WHERE machine_id=?", [machine]).map(|_| ()))
     }
 
     pub fn pin_get(&self, kind: &str, host_port: &str) -> Result<Option<String>> {

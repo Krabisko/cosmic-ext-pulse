@@ -139,6 +139,49 @@ impl Http {
     }
 }
 
+/// One GET of a page at any status: what a LAN scan needs to name a host.
+#[derive(Debug, Default)]
+pub struct Probe { pub status: u16, pub body: String, pub www_authenticate: Option<String>, pub server: Option<String> }
+
+impl Http {
+    /// GET `url`, following at most one redirect that stays on the same host. The body is cut at 8 KiB. https works like `request`.
+    pub async fn probe(&self, url: &str) -> Result<Probe, ConnError> {
+        let mut u = Url::parse(url).map_err(|_| ConnError::Parse)?;
+        for hop in 0..2 {
+            let key = host_port(&u);
+            let self_signed = self.self_signed.lock().unwrap().contains(&key);
+            let first = if u.scheme() == "https" && !self_signed { Some(self.normal.clone()) } else { None };
+            let client = match first {
+                Some(c) => c,
+                None if u.scheme() == "https" => base_builder().use_preconfigured_tls(pinned_tls_config(self.db.clone(), key.clone())).build().map_err(net_err)?,
+                None => self.normal.clone(),
+            };
+            let resp = match client.get(u.clone()).send().await {
+                Err(e) if u.scheme() == "https" && !self_signed && is_cert_error(&e) => {
+                    self.self_signed.lock().unwrap().insert(key);
+                    base_builder().use_preconfigured_tls(pinned_tls_config(self.db.clone(), host_port(&u))).build().map_err(net_err)?.get(u.clone()).send().await.map_err(net_err)?
+                }
+                other => other.map_err(net_err)?,
+            };
+            let status = resp.status().as_u16();
+            let hdr = |n: &str| resp.headers().get(n).and_then(|v| v.to_str().ok()).map(str::to_string);
+            if (301..=308).contains(&status) && hop == 0 && let Some(next) = hdr("location").and_then(|l| u.join(&l).ok()) && next.host_str() == u.host_str() {
+                u = next;
+                continue;
+            }
+            let (www_authenticate, server) = (hdr("www-authenticate"), hdr("server"));
+            let mut resp = resp;
+            let mut buf = Vec::new();
+            while let Some(c) = resp.chunk().await.map_err(net_err)? {
+                buf.extend_from_slice(&c);
+                if buf.len() >= 8192 { buf.truncate(8192); break; }
+            }
+            return Ok(Probe { status, body: String::from_utf8_lossy(&buf).into_owned(), www_authenticate, server });
+        }
+        Err(ConnError::Parse)
+    }
+}
+
 enum Failure { Req(reqwest::Error), Conn(ConnError) }
 
 impl Failure {
