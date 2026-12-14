@@ -49,6 +49,7 @@ pub enum ShellMsg {
     NewFolder(String),
     MakeFolder,
     Remove(String),
+    ConfirmRemove(bool),
     Done(Result<String, String>),
 }
 
@@ -68,13 +69,14 @@ pub struct ShellState {
     pub upload_path: String,
     pub local_dir: String,
     pub folder_name: String,
+    pub pending_remove: Option<String>,
     pub note: Option<String>,
 }
 
 impl Default for ShellState {
     fn default() -> Self {
         let home = std::env::var("HOME").unwrap_or_default();
-        ShellState { buffer: TermBuffer::new(100, 28), tx: None, status: String::new(), open: false, files: None, path: String::new(), entries: vec![], upload_path: String::new(), local_dir: format!("{home}/Downloads"), folder_name: String::new(), note: None }
+        ShellState { buffer: TermBuffer::new(100, 28), tx: None, status: String::new(), open: false, files: None, path: String::new(), entries: vec![], upload_path: String::new(), local_dir: format!("{home}/Downloads"), folder_name: String::new(), pending_remove: None, note: None }
     }
 }
 
@@ -201,7 +203,10 @@ impl App {
                 self.shell.folder_name.clear();
                 return cosmic::task::future(async move { wrap(ShellMsg::Done(f.sftp.mkdir(&path).await.map(|_| format!("Created {name}")).map_err(|e| e.to_string()))) });
             }
-            ShellMsg::Remove(name) => {
+            ShellMsg::Remove(name) => self.shell.pending_remove = Some(name),
+            ShellMsg::ConfirmRemove(false) => self.shell.pending_remove = None,
+            ShellMsg::ConfirmRemove(true) => {
+                let Some(name) = self.shell.pending_remove.take() else { return Task::none() };
                 let Some(f) = self.shell.files.clone() else { return Task::none() };
                 let is_dir = self.shell.entries.iter().find(|e| e.name == name).is_some_and(|e| e.is_dir);
                 let path = join(&self.shell.path, &name);
@@ -259,6 +264,13 @@ pub fn files_tab(app: &App) -> Element<'_, Message> {
         .push(widget::text::heading(s.path.clone()).width(Length::Fill))
         .push(widget::button::standard("Refresh").on_press(w(ShellMsg::Cd(s.path.clone())))));
     if let Some(n) = &s.note { col = col.push(pill(n.clone(), Tone::Accent)); }
+    if let Some(n) = &s.pending_remove {
+        let is_dir = s.entries.iter().find(|e| &e.name == n).is_some_and(|e| e.is_dir);
+        col = col.push(widgets::card(widget::Row::new().spacing(8).align_y(Alignment::Center)
+            .push(widget::text::body(format!("Delete {}{} from {}? This cannot be undone.", n, if is_dir { " (an empty folder)" } else { "" }, s.path)).width(Length::Fill))
+            .push(widget::button::standard("Cancel").on_press(w(ShellMsg::ConfirmRemove(false))))
+            .push(widget::button::destructive("Delete").on_press(w(ShellMsg::ConfirmRemove(true)))), tn.radius.l).padding(14).width(Length::Fill));
+    }
     let mut list = widget::Column::new().spacing(4);
     for e in &s.entries {
         let name = e.name.clone();

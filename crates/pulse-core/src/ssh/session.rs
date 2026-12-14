@@ -64,8 +64,14 @@ impl UserSession {
 
     pub async fn sftp(&self) -> Result<Sftp, SshError> {
         let ch = self.handle.channel_open_session().await.map_err(other)?;
-        ch.request_subsystem(true, "sftp").await.map_err(other)?;
-        Ok(Sftp { s: russh_sftp::client::SftpSession::new(ch.into_stream()).await.map_err(other)? })
+        let start = async {
+            ch.request_subsystem(true, "sftp").await.map_err(other)?;
+            russh_sftp::client::SftpSession::new(ch.into_stream()).await.map_err(other)
+        };
+        match tokio::time::timeout(Duration::from_secs(8), start).await {
+            Ok(r) => r.map(|s| Sftp { s }),
+            Err(_) => Err(SshError::Other("the machine did not start its SFTP service (is the sftp subsystem enabled in sshd?)".into())),
+        }
     }
 }
 
