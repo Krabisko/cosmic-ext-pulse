@@ -21,9 +21,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let engine = Arc::new(Engine::new(db, Arc::new(SecretService)));
     let api = Arc::new(Api::new(engine));
     let refresh = Arc::new(Notify::new());
-    let conn = zbus::connection::Builder::session()?
-        .name(BUS_NAME)?
-        .serve_at(OBJECT_PATH, pulsed::Service::new(api.clone(), refresh.clone()))?
+    let conn = zbus::connection::Builder::session()
+        .name(BUS_NAME)
+        .serve_at(OBJECT_PATH, pulsed::Service::new(api.clone(), refresh.clone()))
         .build()
         .await
         .map_err(|e| format!("could not start (is pulsed already running?): {e}"))?;
