@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod backup;
+pub mod connectors;
 pub mod db;
 pub mod model;
 pub mod reach;
