@@ -28,6 +28,10 @@ fn computer_card<'a>(app: &'a App, tn: &Tonal, m: &'a Machine) -> Element<'a, Me
     let specs = if !m.specs.is_empty() { Some(m.specs.clone()) } else { st.and_then(|s| s.stats.as_ref()).and_then(|s| s.specs.clone()) };
     if let Some(sp) = specs { col = col.push(widget::text::caption(sp)); }
     if let Some(stats) = st.and_then(|s| s.stats.as_ref()) { col = col.push(inset(widget::text::body(stats.line()), tn.radius.m).padding([8, 12]).width(Length::Fill)); }
+    if let Some(e) = st.and_then(|s| s.error.clone()) {
+        let hint = if e.contains("refused the key") { "No stats yet: this machine does not accept Pulse Desktop's key. Run the PC setup script on it (Setup and help).".to_string() } else { format!("No stats: {e}") };
+        col = col.push(widget::text::caption(hint));
+    }
     if let Some(line) = st.and_then(|s| s.service.clone()) { col = col.push(inset(widget::text::body(line), tn.radius.m).padding([8, 12]).width(Length::Fill)); }
     let up = st.is_some_and(|s| s.up);
     let mut actions = widget::Row::new().spacing(8);
