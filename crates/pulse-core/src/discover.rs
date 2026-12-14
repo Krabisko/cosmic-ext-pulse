@@ -11,7 +11,7 @@ use tokio::time::timeout;
 pub const PORTS: [u16; 6] = [22, 80, 443, 8006, 8123, 8096];
 
 /// A host on the LAN that answered on at least one well-known port.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Found { pub ip: String, pub ports: Vec<u16>, pub hostname: Option<String>, pub title: Option<String> }
 
 impl Found {

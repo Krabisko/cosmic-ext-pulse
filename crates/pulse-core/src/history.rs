@@ -5,11 +5,11 @@ pub const KEEP_MS: i64 = 30 * 24 * 3600 * 1000;
 /// Polling is every 30 s; one row per 5 min (or per change) is plenty.
 pub const MIN_GAP_MS: i64 = 5 * 60 * 1000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Check { pub at: i64, pub up: bool }
 
 /// A stretch of down samples; `end` is None while the machine is still down.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Incident { pub start: i64, pub end: Option<i64> }
 
 /// Stores a sample when the state changed or `MIN_GAP_MS` passed. Returns whether it stored one.

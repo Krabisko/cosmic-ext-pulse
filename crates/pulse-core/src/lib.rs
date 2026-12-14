@@ -1,6 +1,7 @@
 //! Pulse Desktop core: all logic, no UI.
 
 pub mod actions;
+pub mod api;
 pub mod alerts;
 pub mod backup;
 pub mod connectors;

@@ -3,7 +3,7 @@ use crate::db::Db;
 use crate::model::{Homelab, Machine};
 use serde_json::{Value, json};
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ImportReport {
     pub machines: usize,
     pub homelabs: usize,

@@ -107,7 +107,7 @@ pub fn truenas_line(pools: &str, alerts: &str) -> Result<String, ConnError> {
     Ok(line)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Guest { pub vmid: u32, pub name: String, pub node: String, pub kind: String, pub running: bool }
 
 /// Every VM and container on the cluster (templates left out), sorted by id.
