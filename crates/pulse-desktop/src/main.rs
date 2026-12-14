@@ -1,5 +1,6 @@
 mod app;
 mod conn;
+mod metrics;
 mod pages;
 mod ui;
 

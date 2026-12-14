@@ -1,4 +1,5 @@
 use crate::conn::{self, Snapshot};
+use crate::metrics;
 use crate::pages::{self, Page};
 use cosmic::app::{Core, Task};
 use cosmic::iced::{Length, Subscription};
@@ -20,6 +21,10 @@ pub struct App {
     pub statuses: HashMap<i64, MachineStatus>,
     pub page: Page,
     pub toast: Option<String>,
+    pub layout: metrics::Layout,
+    pub edit_metrics: bool,
+    pub tree_view: bool,
+    pub search: String,
     nav: nav_bar::Model,
 }
 
@@ -35,6 +40,11 @@ pub enum Message {
     DismissToast,
     Open(i64),
     Back,
+    Layout(metrics::Layout),
+    ToggleEditMetrics,
+    ToggleTree,
+    Search(String),
+    SwitchLab(i64),
 }
 
 fn nav_item(m: &mut nav_bar::Model, text: &str, icon: &str, page: Page) {
@@ -61,7 +71,7 @@ impl cosmic::Application for App {
         nav.activate_position(0);
         let mut app = App {
             core, client: None, error: None, machines: vec![], homelabs: vec![], active_lab: 1, statuses: HashMap::new(),
-            page: Page::Dashboard, toast: None, nav,
+            page: Page::Dashboard, toast: None, layout: metrics::Layout::default(), edit_metrics: false, tree_view: false, search: String::new(), nav,
         };
         let id = app.core.main_window_id().unwrap();
         let title = app.set_window_title("Pulse".into(), id);
@@ -102,6 +112,8 @@ impl cosmic::Application for App {
                 self.homelabs = s.homelabs;
                 self.active_lab = s.active_lab;
                 self.statuses = s.statuses.into_iter().map(|s| (s.id, s)).collect();
+                self.layout = metrics::Layout::parse(&s.metrics_json);
+                self.tree_view = s.tree;
             }
             Message::Snapshot(Err(e)) => self.error = Some(e),
             Message::StatusChanged => return self.reload(),
@@ -116,6 +128,19 @@ impl cosmic::Application for App {
             }
             Message::DismissToast => self.toast = None,
             Message::Open(id) => self.page = Page::Machine(id),
+            Message::Layout(l) => {
+                self.layout = l.clone();
+                return self.save_setting("ui.metrics", l.to_json());
+            }
+            Message::ToggleEditMetrics => self.edit_metrics = !self.edit_metrics,
+            Message::ToggleTree => {
+                self.tree_view = !self.tree_view;
+                return self.save_setting("ui.tree", if self.tree_view { "1" } else { "0" }.into());
+            }
+            Message::Search(t) => self.search = t,
+            Message::SwitchLab(id) => {
+                if let Some(c) = self.client.clone() { return cosmic::task::future(async move { let _ = c.set_active_lab(id).await; Message::StatusChanged }); }
+            }
             Message::Back => self.page = self.nav.active_data::<Page>().cloned().unwrap_or(Page::Dashboard),
         }
         Task::none()
@@ -149,6 +174,13 @@ impl App {
     fn reload(&self) -> Task<Message> {
         match self.client.clone() {
             Some(c) => cosmic::task::future(async move { Message::Snapshot(conn::snapshot(c).await) }),
+            None => Task::none(),
+        }
+    }
+
+    fn save_setting(&self, key: &'static str, value: String) -> Task<Message> {
+        match self.client.clone() {
+            Some(c) => cosmic::task::future(async move { let _ = c.set_setting(key, &value).await; Message::DismissToast }),
             None => Task::none(),
         }
     }

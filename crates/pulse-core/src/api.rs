@@ -159,6 +159,18 @@ impl Api {
         Ok(())
     }
 
+    // ---- settings (shared by the app and the applet) ----
+    /// Only keys that start with `ui.` are readable and writable from outside the daemon.
+    pub fn setting(&self, key: &str) -> ApiResult<String> {
+        if !key.starts_with("ui.") { return Err("unknown setting".into()); }
+        Ok(self.db().setting(key).map_err(e)?.unwrap_or_default())
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> ApiResult<()> {
+        if !key.starts_with("ui.") || key.len() > 64 || value.len() > 16_384 { return Err("unknown setting".into()); }
+        self.db().set_setting(key, value).map_err(e)
+    }
+
     // ---- history ----
     pub fn history(&self, id: i64, since_ms: i64) -> ApiResult<HistoryView> {
         let checks = self.db().checks_since(id, since_ms).map_err(e)?;

@@ -88,3 +88,13 @@ async fn history_homelabs_and_active_lab_are_reachable() {
     assert!(r.client.set_active_lab(99).await.is_err());
     assert!(r.client.delete_homelab(1).await.is_err(), "the last homelab stays");
 }
+
+#[tokio::test]
+async fn ui_settings_are_stored_by_the_daemon_and_other_keys_are_refused() {
+    let Some(r) = rig().await else { return };
+    assert_eq!(r.client.setting("ui.metrics").await.unwrap(), "");
+    r.client.set_setting("ui.metrics", "[\"cpu\"]").await.unwrap();
+    assert_eq!(r.client.setting("ui.metrics").await.unwrap(), "[\"cpu\"]");
+    assert!(r.client.set_setting("active_lab", "2").await.is_err(), "internal keys are not reachable");
+    assert!(r.client.setting("silence_until").await.is_err());
+}

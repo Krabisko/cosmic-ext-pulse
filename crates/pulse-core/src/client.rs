@@ -45,6 +45,8 @@ pub trait Pulse {
     fn import_backup(&self, json: &str) -> zbus::Result<String>;
     fn export_backup(&self) -> zbus::Result<String>;
     fn silence_for_hours(&self, hours: u32) -> zbus::Result<()>;
+    fn setting(&self, key: &str) -> zbus::Result<String>;
+    fn set_setting(&self, key: &str, value: &str) -> zbus::Result<()>;
     #[zbus(signal)]
     fn status_changed(&self) -> zbus::Result<()>;
     #[zbus(signal)]
@@ -124,6 +126,8 @@ impl Client {
     pub async fn scan(&self) -> Result<Vec<Found>, ClientError> { de(self.proxy.scan().await) }
     pub async fn import_backup(&self, json: &str) -> Result<ImportReport, ClientError> { de(self.proxy.import_backup(json).await) }
     pub async fn export_backup(&self) -> Result<String, ClientError> { self.proxy.export_backup().await.map_err(map_err) }
+    pub async fn setting(&self, key: &str) -> Result<String, ClientError> { self.proxy.setting(key).await.map_err(map_err) }
+    pub async fn set_setting(&self, key: &str, value: &str) -> Result<(), ClientError> { self.proxy.set_setting(key, value).await.map_err(map_err) }
     /// 0 clears the silence.
     pub async fn silence_for_hours(&self, hours: u32) -> Result<(), ClientError> { self.proxy.silence_for_hours(hours).await.map_err(map_err) }
 }

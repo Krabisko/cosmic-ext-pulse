@@ -11,6 +11,8 @@ pub struct Snapshot {
     pub homelabs: Vec<Homelab>,
     pub active_lab: i64,
     pub statuses: Vec<MachineStatus>,
+    pub metrics_json: String,
+    pub tree: bool,
 }
 
 fn spawn_daemon() {
@@ -38,5 +40,7 @@ pub async fn snapshot(c: Arc<Client>) -> Result<Snapshot, String> {
         homelabs: c.homelabs().await.map_err(e)?,
         active_lab: c.active_lab().await.map_err(e)?,
         statuses: c.status().await.map_err(e)?,
+        metrics_json: c.setting("ui.metrics").await.map_err(e)?,
+        tree: c.setting("ui.tree").await.map_err(e)? == "1",
     })
 }

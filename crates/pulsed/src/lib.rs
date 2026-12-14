@@ -70,6 +70,9 @@ impl Service {
     /// 0 clears the silence.
     async fn silence_for_hours(&self, hours: u32) { self.api.engine.silence_until(if hours == 0 { 0 } else { now_ms() + hours as i64 * 3_600_000 }); }
 
+    async fn setting(&self, key: &str) -> fdo::Result<String> { f(self.api.setting(key)) }
+    async fn set_setting(&self, key: &str, value: &str) -> fdo::Result<()> { f(self.api.set_setting(key, value)) }
+
     #[zbus(signal)]
     async fn status_changed(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;
     #[zbus(signal)]
