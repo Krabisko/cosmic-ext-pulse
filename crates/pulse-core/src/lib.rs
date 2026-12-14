@@ -1,9 +1,12 @@
 //! Pulse Desktop core: all logic, no UI.
 
+pub mod actions;
+pub mod backup;
 pub mod db;
 pub mod model;
 pub mod reach;
 pub mod route;
+pub mod scripts;
 pub mod secrets;
 pub mod ssh;
 pub mod stats;
