@@ -3,3 +3,13 @@ name = "pulse-applet"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[dependencies]
+pulse-core = { path = "../pulse-core" }
+pulse-ui = { path = "../pulse-ui" }
+tokio = { version = "1", features = ["full"] }
+futures-util = "0.3"
+
+[dependencies.libcosmic]
+workspace = true
+features = ["applet"]
