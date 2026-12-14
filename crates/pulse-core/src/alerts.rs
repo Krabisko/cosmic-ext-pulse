@@ -6,7 +6,7 @@ pub const FAILS_BEFORE_ALERT: u32 = 2;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry { pub id: i64, pub name: String, pub up: bool }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct AlertState {
     pub fails: HashMap<i64, u32>,
     pub sent: HashSet<i64>,

@@ -9,6 +9,7 @@ use cosmic::iced::{Length, Subscription};
 use cosmic::prelude::*;
 use cosmic::widget::{self, nav_bar};
 use pulse_core::client::Client;
+use pulse_ui::motion::{Spring, SpringState};
 use pulse_core::ipc::MachineStatus;
 use pulse_core::model::{Homelab, Machine};
 use std::collections::HashMap;
@@ -29,6 +30,10 @@ pub struct App {
     pub tree_view: bool,
     pub search: String,
     pub detail: Option<Detail>,
+    /// 0 to 1 with a little overshoot: the dashboard's rings sweep in with this spring (Material 3 Expressive motion).
+    pub ring: SpringState,
+    last_tick: Option<std::time::Instant>,
+    animated_once: bool,
     pub other: Other,
     pub shell: ShellState,
     start: Option<String>,
@@ -54,6 +59,7 @@ pub enum Message {
     SwitchLab(i64),
     Detail(DetailMsg),
     Page(PageMsg),
+    Tick(std::time::Instant),
 }
 
 fn nav_item(m: &mut nav_bar::Model, text: &str, icon: &str, page: Page) {
@@ -80,7 +86,7 @@ impl cosmic::Application for App {
         nav.activate_position(0);
         let mut app = App {
             core, client: None, error: None, machines: vec![], homelabs: vec![], active_lab: 1, statuses: HashMap::new(),
-            page: Page::Dashboard, toast: None, layout: metrics::Layout::default(), edit_metrics: false, tree_view: false, search: String::new(), detail: None, other: Other::default(), shell: ShellState::default(), start: std::env::var("PULSE_START").ok(), nav,
+            page: Page::Dashboard, toast: None, layout: metrics::Layout::default(), edit_metrics: false, tree_view: false, search: String::new(), detail: None, ring: SpringState::at(1.0, Spring::EXPRESSIVE), last_tick: None, animated_once: false, other: Other::default(), shell: ShellState::default(), start: std::env::var("PULSE_START").ok(), nav,
         };
         let id = app.core.main_window_id().unwrap();
         let title = app.set_window_title("Pulse".into(), id);
@@ -93,11 +99,13 @@ impl cosmic::Application for App {
     fn on_nav_select(&mut self, id: nav_bar::Id) -> Task<Message> {
         self.nav.activate(id);
         if let Some(p) = self.nav.active_data::<Page>() { self.page = p.clone(); }
+        if self.page == Page::Dashboard { self.ring = SpringState::at(0.001, Spring::EXPRESSIVE); self.last_tick = None; }
         self.enter_page()
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        Subscription::run(|| cosmic::iced::stream::channel(16, async |mut tx: cosmic::iced::futures::channel::mpsc::Sender<Message>| {
+        let anim = if self.ring.settled(1.0) { Subscription::none() } else { cosmic::iced::time::every(std::time::Duration::from_millis(16)).map(Message::Tick) };
+        Subscription::batch([anim, Subscription::run(|| cosmic::iced::stream::channel(16, async |mut tx: cosmic::iced::futures::channel::mpsc::Sender<Message>| {
             use futures_util::{SinkExt, StreamExt};
             loop {
                 if let Ok(c) = Client::session().await && let Ok(mut s) = c.proxy.receive_status_changed().await {
@@ -105,7 +113,7 @@ impl cosmic::Application for App {
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             }
-        }))
+        }))])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -121,6 +129,7 @@ impl cosmic::Application for App {
                 self.homelabs = s.homelabs;
                 self.active_lab = s.active_lab;
                 self.statuses = s.statuses.into_iter().map(|s| (s.id, s)).collect();
+                if !self.animated_once && self.statuses.values().any(|s| s.stats.is_some()) { self.animated_once = true; self.last_tick = None; self.ring = SpringState::at(0.001, Spring::EXPRESSIVE); }
                 self.layout = metrics::Layout::parse(&s.metrics_json);
                 self.tree_view = s.tree;
                 // PULSE_START=machine:NAME[:tab] or a page name opens that view once (for screenshots).
@@ -139,6 +148,12 @@ impl cosmic::Application for App {
             }
             Message::DismissToast => self.toast = None,
             Message::Open(id) => return self.open_detail(id),
+            Message::Tick(now) => {
+                let dt = self.last_tick.map_or(1.0 / 60.0, |t| now.duration_since(t).as_secs_f32());
+                self.last_tick = Some(now);
+                self.ring.step(1.0, dt);
+                if self.ring.settled(1.0) { self.ring.value = 1.0; self.last_tick = None; }
+            }
             Message::Detail(m) => return self.update_detail(m),
             Message::Page(m) => return self.update_page(m),
             Message::Layout(l) => {

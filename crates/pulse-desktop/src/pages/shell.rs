@@ -62,6 +62,8 @@ pub struct Files {
 impl std::fmt::Debug for Files { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Files({})", self.home) } }
 
 pub struct ShellState {
+    /// The machine this terminal and file browser belong to.
+    pub owner: i64,
     pub buffer: TermBuffer,
     pub tx: Option<UnboundedSender<TermCmdBox>>,
     pub status: String,
@@ -76,10 +78,21 @@ pub struct ShellState {
     pub note: Option<String>,
 }
 
+impl ShellState {
+    /// Makes this state belong to machine `id`. Another machine's shell is closed and its files forgotten; returns whether that happened.
+    pub fn switch_to(&mut self, id: i64) -> bool {
+        if self.owner == id { return false; }
+        if let Some(tx) = self.tx.take() { let _ = tx.send(TermCmdBox(TermCmd::Close)); }
+        *self = ShellState::default();
+        self.owner = id;
+        true
+    }
+}
+
 impl Default for ShellState {
     fn default() -> Self {
         let home = std::env::var("HOME").unwrap_or_default();
-        ShellState { buffer: TermBuffer::new(100, 28), tx: None, status: String::new(), open: false, files: None, path: String::new(), entries: vec![], upload_path: String::new(), local_dir: format!("{home}/Downloads"), folder_name: String::new(), pending_remove: None, note: None }
+        ShellState { owner: 0, buffer: TermBuffer::new(100, 28), tx: None, status: String::new(), open: false, files: None, path: String::new(), entries: vec![], upload_path: String::new(), local_dir: format!("{home}/Downloads"), folder_name: String::new(), pending_remove: None, note: None }
     }
 }
 
@@ -92,11 +105,12 @@ fn join(dir: &str, name: &str) -> String { if dir.ends_with('/') { format!("{dir
 fn parent(dir: &str) -> String { match dir.trim_end_matches('/').rsplit_once('/') { Some(("", _)) | None => "/".into(), Some((p, _)) => p.to_string() } }
 
 impl App {
+    /// Where to connect: the machine as it is saved, never an edited draft that was not saved.
     fn target(&self) -> Option<(String, u16, String)> {
         let d = self.detail.as_ref()?;
-        let m = &d.draft;
-        let user = if m.term_user.is_empty() { return None } else { m.term_user.clone() };
-        Some((m.host.clone(), m.ssh_port, user))
+        let m = self.machines.iter().find(|m| m.id == d.id)?;
+        if m.term_user.is_empty() { return None; }
+        Some((m.host.clone(), m.ssh_port, m.term_user.clone()))
     }
 
     pub fn update_shell(&mut self, msg: ShellMsg) -> Task<Message> {
@@ -297,4 +311,36 @@ pub fn files_tab(app: &App) -> Element<'_, Message> {
         .push(widget::button::standard("Upload here").on_press(w(ShellMsg::Upload))));
     col = col.push(widget::text_input("Downloads go to this folder", s.local_dir.clone()).on_input(move |v| w(ShellMsg::LocalDir(v))));
     col.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switching_machines_closes_the_old_shell_and_clears_its_screen_and_files() {
+        let mut s = ShellState::default();
+        s.switch_to(1);
+        let (tx, mut rx) = unbounded_channel::<TermCmdBox>();
+        s.tx = Some(tx);
+        s.open = true;
+        s.buffer.feed(b"secret from machine one");
+        s.path = "/home/one".into();
+        assert!(!s.switch_to(1), "same machine keeps its session");
+        assert!(s.open && s.tx.is_some());
+        assert!(s.switch_to(2));
+        assert!(matches!(rx.try_recv().map(|b| b.0), Ok(TermCmd::Close)), "the old shell was told to close");
+        assert!(!s.open && s.tx.is_none() && s.path.is_empty());
+        assert_eq!(s.buffer.line_text(0), "");
+        assert_eq!(s.owner, 2);
+    }
+
+    #[test]
+    fn paths_join_and_go_up() {
+        assert_eq!(join("/a", "b"), "/a/b");
+        assert_eq!(join("/", "b"), "/b");
+        assert_eq!(parent("/a/b"), "/a");
+        assert_eq!(parent("/a"), "/");
+        assert_eq!(parent("/"), "/");
+    }
 }

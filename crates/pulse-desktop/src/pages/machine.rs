@@ -105,6 +105,7 @@ impl App {
             connector_labels: std::iter::once("None".to_string()).chain(Connector::ALL.iter().map(|c| c.label().to_string())).collect(),
             parent_labels, parent_ids,
         });
+        self.shell.switch_to(id);
         self.page = Page::Machine(id);
         Task::batch([self.call(move |c| async move { c.has_token(id).await }, |r| DetailMsg::HasToken(r.unwrap_or(false)))])
     }

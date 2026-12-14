@@ -18,8 +18,15 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LabField { Name, Broadcast, WolPort, RelayHost, RelayUser, RelayPort, RelayNic }
 
+/// Something destructive that waits for a yes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pending { DeleteLab(i64, String), Regenerate(&'static str), Import }
+
 #[derive(Clone, Debug)]
 pub enum PageMsg {
+    Ask(Pending),
+    Yes,
+    No,
     SilenceFor(u32),
     ToggleAlert(i64, bool),
     Incidents(Vec<(String, Incident)>),
@@ -67,6 +74,7 @@ pub struct Other {
     pub script_nic: String,
     pub script: String,
     pub wake_methods: Vec<String>,
+    pub pending: Option<Pending>,
 }
 
 pub fn wake_method_names() -> Vec<String> { vec!["Automatic".into(), "Direct broadcast".into(), "Through the relay (SSH)".into()] }
@@ -113,6 +121,12 @@ impl App {
         let client = self.client.clone();
         let o = &mut self.other;
         match msg {
+            PageMsg::Ask(p) => o.pending = Some(p),
+            PageMsg::No => o.pending = None,
+            PageMsg::Yes => {
+                let Some(p) = o.pending.take() else { return Task::none() };
+                return self.update_page(match p { Pending::DeleteLab(id, _) => PageMsg::DeleteLab(id), Pending::Regenerate(r) => PageMsg::Regenerate(r), Pending::Import => PageMsg::Import });
+            }
             PageMsg::SilenceFor(h) => {
                 if let Some(c) = client { return cosmic::task::future(async move { let _ = c.silence_for_hours(h).await; Message::Page(PageMsg::Note(if h == 0 { "Alerts are on".into() } else { format!("Alerts are silenced for {h} hour{}", if h == 1 { "" } else { "s" }) })) }); }
             }
@@ -217,9 +231,26 @@ impl App {
     }
 }
 
+/// What the confirm bar asks. Every destructive settings action says what it will cost.
+pub fn question(p: &Pending, import_path: &str) -> String {
+    match p {
+        Pending::DeleteLab(_, name) => format!("Delete the homelab {name}? Its machines, their tokens and history are deleted too. This cannot be undone."),
+        Pending::Regenerate(role) => format!("Make a new {role} key? The old one stops working: every machine rejects it until you run its setup script again."),
+        Pending::Import => format!("Import {import_path}? Machines with the same id are overwritten."),
+    }
+}
+
 fn page<'a>(title: &'a str, o: &'a Other, content: Element<'a, Message>) -> Element<'a, Message> {
     let mut col = widget::Column::new().spacing(GAP).padding(PAD).push(widget::text::title1(title));
     if let Some(n) = &o.note { col = col.push(pill(n.clone(), Tone::Accent)); }
+    if let Some(p) = &o.pending {
+        let tn = Tonal::from_theme(&cosmic::theme::active());
+        let q = question(p, &o.import_path);
+        col = col.push(widgets::card(widget::Row::new().spacing(8).align_y(Alignment::Center)
+            .push(widget::text::body(q).width(Length::Fill))
+            .push(widget::button::standard("Cancel").on_press(Message::Page(PageMsg::No)))
+            .push(widget::button::destructive("Yes").on_press(Message::Page(PageMsg::Yes))), tn.radius.l).padding(14).width(Length::Fill));
+    }
     widget::scrollable(col.push(content)).into()
 }
 
@@ -318,7 +349,7 @@ pub fn settings(app: &App) -> Element<'_, Message> {
         labs = labs.push(widget::Row::new().spacing(8).align_y(Alignment::Center)
             .push(widget::text::body(format!("{}{}", h.name, if active { " (active)" } else { "" })).width(Length::Fill))
             .push(widget::button::standard("Use").on_press_maybe((!active).then_some(Message::SwitchLab(h.id))))
-            .push(widget::button::destructive("Delete").on_press_maybe((app.homelabs.len() > 1).then_some(Message::Page(PageMsg::DeleteLab(h.id))))));
+            .push(widget::button::destructive("Delete").on_press_maybe((app.homelabs.len() > 1).then_some(Message::Page(PageMsg::Ask(Pending::DeleteLab(h.id, h.name.clone())))))));
     }
     labs = labs.push(widget::button::standard("Add homelab").on_press(Message::Page(PageMsg::NewLab)));
     let method = method_index(&o.lab.wake_method);
@@ -335,14 +366,14 @@ pub fn settings(app: &App) -> Element<'_, Message> {
     let backup = widget::Column::new().spacing(10)
         .push(widget::text::caption("Import reads a backup file from the phone app (or from here). Keys and tokens are never in a backup."))
         .push(tf("Import from", &o.import_path, |v| Message::Page(PageMsg::ImportPath(v))))
-        .push(widget::button::standard("Import").on_press(Message::Page(PageMsg::Import)))
+        .push(widget::button::standard("Import").on_press(Message::Page(PageMsg::Ask(Pending::Import))))
         .push(tf("Export to", &o.export_path, |v| Message::Page(PageMsg::ExportPath(v))))
         .push(widget::button::standard("Export").on_press(Message::Page(PageMsg::Export)));
     let mut keys = widget::Column::new().spacing(8).push(widget::text::caption("This computer's own keys. Each can run exactly one command on a machine, once you run its setup script there."));
     for role in ["wake", "suspend", "stats", "actions"] {
         keys = keys.push(widget::Row::new().spacing(8).align_y(Alignment::Center)
             .push(widget::Column::new().push(widget::text::heading(role)).push(widget::text::caption(o.keys.get(role).cloned().unwrap_or_default())).width(Length::Fill))
-            .push(widget::button::standard("Make a new one").on_press(Message::Page(PageMsg::Regenerate(match role { "wake" => "wake", "suspend" => "suspend", "stats" => "stats", _ => "actions" })))));
+            .push(widget::button::standard("Make a new one").on_press(Message::Page(PageMsg::Ask(Pending::Regenerate(match role { "wake" => "wake", "suspend" => "suspend", "stats" => "stats", _ => "actions" }))))));
     }
     let body = widget::Column::new().spacing(GAP)
         .push(section(&tn, "Homelabs", labs))
@@ -381,4 +412,22 @@ pub fn help(app: &App) -> Element<'_, Message> {
         .push(section(&tn, "How it works", widget::text::body(GUIDE)))
         .push(section(&tn, "Setup scripts", scr));
     page("Setup and help", o, body.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_destructive_question_says_what_it_costs() {
+        assert!(question(&Pending::DeleteLab(2, "Cabin".into()), "").contains("Cabin") && question(&Pending::DeleteLab(2, "Cabin".into()), "").contains("cannot be undone"));
+        assert!(question(&Pending::Regenerate("wake"), "").contains("setup script again"));
+        assert!(question(&Pending::Import, "/tmp/b.json").contains("/tmp/b.json"));
+    }
+
+    #[test]
+    fn wake_method_codes_round_trip() {
+        for i in 0..3 { assert_eq!(method_index(method_code(i)), i); }
+        assert_eq!(method_index("garbage"), 0);
+    }
 }

@@ -147,3 +147,77 @@ fn same_subnet_compares_ipv4_with_the_prefix() {
     assert!(!same_subnet(local, "not-an-ip"));
     assert!(!same_subnet(local, "10.8.0.2"));
 }
+
+mod caching {
+    use super::*;
+    use pulse_core::secrets::SecretError;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Counts reads of the secret store, to prove the daemon does not hit the Secret Service on every round.
+    struct Counting { inner: MemoryStore, gets: AtomicUsize, locked: bool }
+    impl Counting {
+        fn new(locked: bool) -> Arc<Self> { Arc::new(Counting { inner: MemoryStore::default(), gets: AtomicUsize::new(0), locked }) }
+        fn gets(&self) -> usize { self.gets.load(Ordering::SeqCst) }
+    }
+    impl SecretStore for Counting {
+        fn get(&self, n: &str) -> Result<Option<Vec<u8>>, SecretError> {
+            self.gets.fetch_add(1, Ordering::SeqCst);
+            if self.locked { Err(SecretError::Locked) } else { self.inner.get(n) }
+        }
+        fn put(&self, n: &str, v: &[u8]) -> Result<(), SecretError> { if self.locked { Err(SecretError::Locked) } else { self.inner.put(n, v) } }
+        fn delete(&self, n: &str) -> Result<(), SecretError> { self.inner.delete(n) }
+    }
+
+    #[tokio::test]
+    async fn keys_are_read_from_the_secret_store_once_not_every_round() {
+        if !sshd_available() { return; }
+        let store = Counting::new(false);
+        let sshd = Sshd::start("cache1", &authorized(&*store));
+        store.gets.store(0, Ordering::SeqCst);
+        let db = Arc::new(Db::open_memory().unwrap());
+        let engine = Engine::new(db.clone(), store.clone());
+        for name in ["a", "b"] {
+            db.put_machine(&Machine { name: name.into(), host: "127.0.0.1".into(), check_port: sshd.port, ssh_port: sshd.port, ssh_user: Sshd::user(), ..Machine::default() }).unwrap();
+        }
+        for t in 1..=3 { engine.run_round(t * 1000).await; }
+        assert_eq!(store.gets(), 1, "one read of the stats key for 3 rounds and 2 machines");
+    }
+
+    #[tokio::test]
+    async fn a_locked_secret_store_is_not_retried_every_round() {
+        let store = Counting::new(true);
+        let db = Arc::new(Db::open_memory().unwrap());
+        let engine = Engine::new(db.clone(), store.clone());
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        db.put_machine(&Machine { name: "a".into(), host: "127.0.0.1".into(), check_port: l.local_addr().unwrap().port(), ssh_user: "x".into(), ..Machine::default() }).unwrap();
+        for t in 1..=4 { engine.run_round(t * 1000).await; }
+        assert_eq!(store.gets(), 1, "after the first Locked answer the engine waits before asking again");
+    }
+
+    #[tokio::test]
+    async fn a_new_key_is_picked_up_after_regenerating() {
+        let store = Counting::new(false);
+        let engine = Engine::new(Arc::new(Db::open_memory().unwrap()), store.clone());
+        let a = engine.key(KeyRole::Stats).unwrap();
+        assert_eq!(a, engine.key(KeyRole::Stats).unwrap());
+        pulse_core::ssh::keys::regenerate(&*store, KeyRole::Stats).unwrap();
+        engine.forget_keys();
+        assert_ne!(a, engine.key(KeyRole::Stats).unwrap());
+    }
+}
+
+#[tokio::test]
+async fn alert_state_survives_a_daemon_restart_so_a_machine_already_down_does_not_alert_again() {
+    let Some(r) = rig("eng9") else { return };
+    r.db.put_machine(&machine(&r, "Up")).unwrap();
+    let mut dead = machine(&r, "Dead");
+    dead.host = "192.0.2.55".into();
+    dead.check_port = 9;
+    dead.alert = true;
+    dead.ssh_user = String::new();
+    r.db.put_machine(&dead).unwrap();
+    r.engine.run_round(1).await;
+    assert_eq!(r.engine.run_round(2).await.notify.len(), 1);
+    let again = Engine::new(r.db.clone(), Arc::new(MemoryStore::default()));
+    assert!(again.run_round(3).await.notify.is_empty(), "already alerted before the restart");
+}

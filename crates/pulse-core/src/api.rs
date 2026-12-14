@@ -134,7 +134,11 @@ impl Api {
     }
 
     /// Makes a new pair for one role. The servers need the new setup script run again.
-    pub fn regenerate_key(&self, role: KeyRole) -> ApiResult<String> { keys::regenerate(self.secrets(), role).map_err(e) }
+    pub fn regenerate_key(&self, role: KeyRole) -> ApiResult<String> {
+        let r = keys::regenerate(self.secrets(), role).map_err(e);
+        self.engine.forget_keys();
+        r
+    }
 
     pub fn setup_script(&self, kind: ScriptKind, user: &str, nic: &str) -> ApiResult<String> {
         let k = self.public_keys()?;

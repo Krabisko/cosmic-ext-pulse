@@ -54,7 +54,7 @@ fn donut<'a>(tn: &Tonal, arcs: Vec<(Arc, cosmic::iced::Color)>) -> Element<'a, M
 fn fmt_pct(v: Option<f64>) -> String { v.map_or("–".into(), |v| format!("{:.0}%", v)) }
 
 /// One metric tile. `up` are the statuses of machines in the active homelab, in dashboard order.
-fn metric_tile<'a>(tn: &Tonal, id: &str, up: &[&MachineStatus]) -> Element<'a, Message> {
+fn metric_tile<'a>(tn: &Tonal, id: &str, up: &[&MachineStatus], ring: f32) -> Element<'a, Message> {
     let (body, value): (Element<'a, Message>, String) = match id {
         "cpu" => {
             let with: Vec<(usize, f64)> = up.iter().enumerate().filter_map(|(i, s)| s.stats.as_ref().map(|st| (i, st.cpu_pct))).collect();
@@ -62,7 +62,7 @@ fn metric_tile<'a>(tn: &Tonal, id: &str, up: &[&MachineStatus]) -> Element<'a, M
             let a: Vec<(Arc, cosmic::iced::Color)> = with.iter().enumerate().map(|(slot, (i, cpu))| {
                 let sweep = (slot as f32 + 0.0) / n;
                 let slot_sweep = TAU / n;
-                (Arc { start: -FRAC_PI_2 + sweep * TAU + 0.05, sweep: ((*cpu as f32 / 100.0) * slot_sweep - 0.1).max(0.0), tag: *i }, series_color(tn, *i))
+                (Arc { start: -FRAC_PI_2 + sweep * TAU + 0.05, sweep: (((*cpu as f32 / 100.0) * slot_sweep - 0.1).max(0.0) * ring).min(slot_sweep), tag: *i }, series_color(tn, *i))
             }).collect();
             (donut(tn, a), fmt_pct(metrics::avg_cpu(up)))
         }
@@ -71,7 +71,7 @@ fn metric_tile<'a>(tn: &Tonal, id: &str, up: &[&MachineStatus]) -> Element<'a, M
             let total: u64 = sl.iter().map(|(_, _, t)| *t).sum();
             let a = arcs(&sl.iter().map(|(i, u, _)| (*u as f32, *i)).collect::<Vec<_>>(), total as f32, 0.06);
             let used: u64 = sl.iter().map(|(_, u, _)| *u).sum();
-            let col: Vec<(Arc, cosmic::iced::Color)> = a.into_iter().map(|x| (x, series_color(tn, x.tag))).collect();
+            let col: Vec<(Arc, cosmic::iced::Color)> = a.into_iter().map(|x| (Arc { sweep: (x.sweep * ring).min(TAU), ..x }, series_color(tn, x.tag))).collect();
             (donut(tn, col), if total > 0 { format!("{:.0}%", 100.0 * used as f64 / total as f64) } else { "–".into() })
         }
         "hottest" => (widget::Space::new().into(), metrics::hottest(up).map_or("–".into(), |(n, t)| format!("{t} °C · {n}"))),
@@ -88,7 +88,7 @@ fn metrics_row<'a>(app: &'a App, tn: &Tonal) -> Element<'a, Message> {
     let mut tiles: Vec<Element<'a, Message>> = Vec::new();
     for id in app.layout.order.iter().filter(|i| app.edit_metrics || !app.layout.hidden.contains(i)) {
         let hidden = app.layout.hidden.contains(id);
-        let base = metric_tile(tn, id, &list);
+        let base = metric_tile(tn, id, &list, app.ring.value.max(0.0));
         if app.edit_metrics {
             let (mut l1, mut l2) = (app.layout.clone(), app.layout.clone());
             l1.shift(id, -1);

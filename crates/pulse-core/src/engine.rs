@@ -12,6 +12,7 @@ use crate::secrets::SecretStore;
 use crate::services;
 use crate::ssh::exec::{SshError, exec};
 use crate::ssh::keys::{KeyError, KeyRole, private_key};
+use russh::keys::PrivateKey;
 use crate::stats::parse_stats;
 use crate::wake::{self, WakeMethod, WakeRoute};
 use std::collections::{HashMap, HashSet};
@@ -57,9 +58,16 @@ pub struct Engine {
     http: Http,
     alerts: Mutex<AlertState>,
     svc_cache: Mutex<HashMap<i64, (i64, String)>>,
+    keys: Mutex<HashMap<&'static str, PrivateKey>>,
+    tokens: Mutex<HashMap<i64, Option<String>>>,
+    /// When the secret store last said it was locked (unix ms): not asked again for `LOCKED_BACKOFF_MS`.
+    locked_at: Mutex<Option<i64>>,
 }
 
 const SVC_TTL_MS: i64 = 60_000;
+const LOCKED_BACKOFF_MS: i64 = 5 * 60_000;
+
+pub(crate) fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) }
 
 /// True when the machine is in the same IPv4 subnet as `local` (address, prefix).
 pub fn same_subnet(local: (Ipv4Addr, u8), host: &str) -> bool {
@@ -81,8 +89,26 @@ fn has_default_route() -> bool {
 impl Engine {
     pub fn new(db: Arc<Db>, secrets: Arc<dyn SecretStore>) -> Engine {
         let http = Http::new(db.clone());
-        Engine { db, secrets, http, alerts: Mutex::new(AlertState::default()), svc_cache: Mutex::new(HashMap::new()) }
+        let alerts = db.setting("alert_state").ok().flatten().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
+        Engine { db, secrets, http, alerts: Mutex::new(alerts), svc_cache: Mutex::new(HashMap::new()), keys: Mutex::new(HashMap::new()), tokens: Mutex::new(HashMap::new()), locked_at: Mutex::new(None) }
     }
+
+    /// The role's private key, read from the secret store once and kept in memory. A locked store is not asked again for five minutes.
+    pub fn key(&self, role: KeyRole) -> Result<PrivateKey, EngineError> {
+        if let Some(k) = self.keys.lock().unwrap().get(role.id()) { return Ok(k.clone()); }
+        let now = crate::engine::now_ms();
+        if self.locked_at.lock().unwrap().is_some_and(|t| now - t < LOCKED_BACKOFF_MS) { return Err(KeyError::Secret(crate::secrets::SecretError::Locked).into()); }
+        match private_key(&*self.secrets, role) {
+            Ok(k) => { self.keys.lock().unwrap().insert(role.id(), k.clone()); Ok(k) }
+            Err(e) => {
+                if matches!(e, KeyError::Secret(crate::secrets::SecretError::Locked)) { *self.locked_at.lock().unwrap() = Some(now); }
+                Err(e.into())
+            }
+        }
+    }
+
+    /// Forget the cached keys (after one was regenerated).
+    pub fn forget_keys(&self) { self.keys.lock().unwrap().clear(); *self.locked_at.lock().unwrap() = None; }
 
     pub fn db(&self) -> &Arc<Db> { &self.db }
     pub fn http(&self) -> &Http { &self.http }
@@ -109,7 +135,12 @@ impl Engine {
         }
         let alerting: HashSet<i64> = machines.iter().filter(|m| m.alert).map(|m| m.id).collect();
         let entries: Vec<Entry> = statuses.iter().map(|s| Entry { id: s.id, name: s.name.clone(), up: s.up }).collect();
-        let notify = decide_alerts(&entries, &alerting, path_ok, &mut self.alerts.lock().unwrap(), self.silenced(now));
+        let notify = {
+            let mut st = self.alerts.lock().unwrap();
+            let n = decide_alerts(&entries, &alerting, path_ok, &mut st, self.silenced(now));
+            if let Ok(j) = serde_json::to_string(&*st) { let _ = self.db.set_setting("alert_state", &j); }
+            n
+        };
         Round { statuses, notify }
     }
 
@@ -137,7 +168,7 @@ impl Engine {
     }
 
     async fn stats_of(&self, m: &Machine, host: &str) -> Result<crate::stats::Stats, EngineError> {
-        let key = private_key(&*self.secrets, KeyRole::Stats)?;
+        let key = self.key(KeyRole::Stats)?;
         let out = exec(self.db.clone(), host, m.ssh_port, &m.ssh_user, &key, "stats", Duration::from_secs(3)).await?;
         parse_stats(&out.stdout).ok_or(EngineError::Io("the machine's pulse-stats gave no readable line".into()))
     }
@@ -146,7 +177,7 @@ impl Engine {
     async fn service_line(&self, m: &Machine, host: &str, now: i64) -> Option<String> {
         if m.connector.is_empty() { return None; }
         if let Some((at, line)) = self.svc_cache.lock().unwrap().get(&m.id) && now - at < SVC_TTL_MS { return Some(line.clone()); }
-        let token = self.secrets.get(&format!("svc_{}", m.id)).ok().flatten().map(|b| String::from_utf8_lossy(&b).into_owned());
+        let token = self.token(m.id);
         let mut routed = m.clone();
         if routed.connector_url.trim().is_empty() { routed.host = host.to_string(); }
         let line = services::summary(&self.http, &routed, token.as_deref()).await?;
@@ -154,8 +185,20 @@ impl Engine {
         Some(line)
     }
 
-    /// Drops the remembered service line so a new token or address shows its result now.
-    pub fn forget_service(&self, id: i64) { self.svc_cache.lock().unwrap().remove(&id); }
+    /// The service token for a machine, read from the secret store once. A missing token is remembered too.
+    fn token(&self, id: i64) -> Option<String> {
+        if let Some(t) = self.tokens.lock().unwrap().get(&id) { return t.clone(); }
+        let now = now_ms();
+        if self.locked_at.lock().unwrap().is_some_and(|t| now - t < LOCKED_BACKOFF_MS) { return None; }
+        match self.secrets.get(&format!("svc_{id}")) {
+            Ok(v) => { let t = v.map(|b| String::from_utf8_lossy(&b).into_owned()); self.tokens.lock().unwrap().insert(id, t.clone()); t }
+            Err(crate::secrets::SecretError::Locked) => { *self.locked_at.lock().unwrap() = Some(now); None }
+            Err(_) => None,
+        }
+    }
+
+    /// Drops the remembered service line and token so a new token or address shows its result now.
+    pub fn forget_service(&self, id: i64) { self.svc_cache.lock().unwrap().remove(&id); self.tokens.lock().unwrap().remove(&id); }
 
     fn machine(&self, id: i64) -> Result<Machine, EngineError> {
         self.db.machine(id)?.ok_or(EngineError::NoSuchMachine)
@@ -165,7 +208,7 @@ impl Engine {
         let m = self.machine(id)?;
         if !m.can_suspend() { return Err(EngineError::Unsupported("Suspend needs a MAC address and an SSH user on this machine")); }
         let host = route(&m).await;
-        let key = private_key(&*self.secrets, KeyRole::Suspend)?;
+        let key = self.key(KeyRole::Suspend)?;
         // The machine may drop the link before reporting an exit status; that counts as success once the command was accepted.
         let out = exec(self.db.clone(), &host, m.ssh_port, &m.ssh_user, &key, "suspend", Duration::from_secs(8)).await?;
         match out.code {
@@ -204,7 +247,7 @@ impl Engine {
     async fn wake_relay(&self, m: &Machine, mac: [u8; 6], lab: &crate::model::Homelab) -> Result<String, EngineError> {
         if lab.relay_host.trim().is_empty() { return Err(EngineError::NoRelay); }
         let mac_s = wake::format_mac(mac);
-        let key = private_key(&*self.secrets, KeyRole::Wake)?;
+        let key = self.key(KeyRole::Wake)?;
         let out = exec(self.db.clone(), &lab.relay_host, lab.relay_port, &lab.relay_user, &key, &mac_s, Duration::from_secs(8)).await?;
         if out.code.unwrap_or(1) != 0 { return Err(EngineError::Relay(out.stderr.lines().next().unwrap_or("it failed").trim().to_string())); }
         if out.stdout.contains(&format!("pulse-wake ok {mac_s}")) {
@@ -218,7 +261,7 @@ impl Engine {
         let m = self.machine(id)?;
         if !m.actions || m.ssh_user.trim().is_empty() { return Err(EngineError::Unsupported("One-tap actions are not set up on this machine")); }
         let host = route(&m).await;
-        let key = private_key(&*self.secrets, KeyRole::Actions)?;
+        let key = self.key(KeyRole::Actions)?;
         Ok((m, host, key))
     }
 
