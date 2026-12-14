@@ -27,6 +27,10 @@ const MIGRATIONS: &[&str] = &[
     "CREATE TABLE pins (kind TEXT NOT NULL, host_port TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (kind, host_port));",
 ];
 
+impl std::fmt::Debug for Db {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Db") }
+}
+
 pub struct Db {
     conn: Mutex<Connection>,
 }

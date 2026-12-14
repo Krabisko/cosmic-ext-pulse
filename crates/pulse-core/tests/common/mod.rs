@@ -1,5 +1,6 @@
 //! Throwaway user-level sshd for end-to-end tests.
 #![allow(dead_code)]
+pub mod http;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 

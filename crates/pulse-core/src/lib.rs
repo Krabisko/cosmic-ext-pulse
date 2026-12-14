@@ -4,6 +4,7 @@ pub mod actions;
 pub mod backup;
 pub mod connectors;
 pub mod db;
+pub mod http;
 pub mod model;
 pub mod reach;
 pub mod route;
