@@ -85,6 +85,13 @@ impl Service {
     async fn phone_backup_start(&self) -> fdo::Result<()> { f(self.phone.start()) }
     async fn phone_backup_stop(&self) { self.phone.stop() }
     async fn phone_backup_open(&self) -> fdo::Result<()> { f(self.phone.open_on_phone().await) }
+    async fn phone_backup_verify(&self) -> fdo::Result<()> { f(self.phone.verify()) }
+    async fn phone_backup_restore_list(&self) -> fdo::Result<()> { f(self.phone.restore_list()) }
+    async fn phone_backup_browse(&self, folder: &str) -> fdo::Result<String> { json(&self.phone.browse(folder)) }
+    async fn phone_backup_toggle(&self, path: &str) { self.phone.toggle(path) }
+    /// Only asks: the delete itself needs the fingerprint on the phone.
+    async fn phone_backup_delete(&self) -> fdo::Result<()> { f(self.phone.request_delete().await) }
+    async fn phone_backup_restore(&self) -> fdo::Result<()> { f(self.phone.restore()) }
 
     #[zbus(signal)]
     async fn status_changed(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;

@@ -35,11 +35,17 @@ On a machine's **Edit** tab set **Terminal login** to your own user on it, save,
 ## Phone backup (optional, you)
 
 Copies new and changed files from an Android phone's shared storage to a folder on this PC, over USB.
-Nothing is ever deleted from the PC copy; a file that changed on the phone overwrites the old copy.
+Nothing is ever deleted from the PC copy; a file that changed on the phone overwrites the old copy, unless you had deleted that file from the phone through Pulse (then the old copy is renamed).
 
 1. Install `android-tools`. On the phone, turn on **USB debugging**, plug it in and tap **Allow**.
 2. In Pulse, open **Phone backup** and choose an existing folder.
 3. Press **Back up now**. To start from the phone, turn on **Settings > Advanced > Phone backup** in Homelab Pulse, then press **Open on phone** once.
+
+After a backup, on either screen:
+
+- **Verify** compares every file by checksum.
+- **Delete** (verified files only): tick folders or files, then confirm with your fingerprint or screen lock on the phone. This is permanent on the phone.
+- **Copy from PC to phone** puts back files that are missing on the phone. It never overwrites.
 
 USB debugging gives this PC broad access to the phone.
 

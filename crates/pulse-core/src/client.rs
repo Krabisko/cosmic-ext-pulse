@@ -6,7 +6,7 @@ use crate::connectors::Guest;
 use crate::discover::Found;
 use crate::ipc::MachineStatus;
 use crate::model::{Homelab, Machine};
-use crate::phone_backup::Status as PhoneStatus;
+use crate::phone_backup::{Row as PhoneRow, Status as PhoneStatus};
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
 
@@ -54,6 +54,12 @@ pub trait Pulse {
     fn phone_backup_start(&self) -> zbus::Result<()>;
     fn phone_backup_stop(&self) -> zbus::Result<()>;
     fn phone_backup_open(&self) -> zbus::Result<()>;
+    fn phone_backup_verify(&self) -> zbus::Result<()>;
+    fn phone_backup_restore_list(&self) -> zbus::Result<()>;
+    fn phone_backup_browse(&self, folder: &str) -> zbus::Result<String>;
+    fn phone_backup_toggle(&self, path: &str) -> zbus::Result<()>;
+    fn phone_backup_delete(&self) -> zbus::Result<()>;
+    fn phone_backup_restore(&self) -> zbus::Result<()>;
     #[zbus(signal)]
     fn status_changed(&self) -> zbus::Result<()>;
     #[zbus(signal)]
@@ -141,6 +147,12 @@ impl Client {
     pub async fn phone_backup_start(&self) -> Result<(), ClientError> { self.proxy.phone_backup_start().await.map_err(map_err) }
     pub async fn phone_backup_stop(&self) -> Result<(), ClientError> { self.proxy.phone_backup_stop().await.map_err(map_err) }
     pub async fn phone_backup_open(&self) -> Result<(), ClientError> { self.proxy.phone_backup_open().await.map_err(map_err) }
+    pub async fn phone_backup_verify(&self) -> Result<(), ClientError> { self.proxy.phone_backup_verify().await.map_err(map_err) }
+    pub async fn phone_backup_restore_list(&self) -> Result<(), ClientError> { self.proxy.phone_backup_restore_list().await.map_err(map_err) }
+    pub async fn phone_backup_browse(&self, folder: &str) -> Result<Vec<PhoneRow>, ClientError> { de(self.proxy.phone_backup_browse(folder).await) }
+    pub async fn phone_backup_toggle(&self, path: &str) -> Result<(), ClientError> { self.proxy.phone_backup_toggle(path).await.map_err(map_err) }
+    pub async fn phone_backup_delete(&self) -> Result<(), ClientError> { self.proxy.phone_backup_delete().await.map_err(map_err) }
+    pub async fn phone_backup_restore(&self) -> Result<(), ClientError> { self.proxy.phone_backup_restore().await.map_err(map_err) }
     /// 0 clears the silence.
     pub async fn silence_for_hours(&self, hours: u32) -> Result<(), ClientError> { self.proxy.silence_for_hours(hours).await.map_err(map_err) }
 }

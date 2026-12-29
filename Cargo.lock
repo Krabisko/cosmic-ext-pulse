@@ -5286,6 +5286,8 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "hex",
+ "hmac",
+ "libc",
  "oo7",
  "rcgen",
  "reqwest",
