@@ -32,6 +32,17 @@ Setup and help, choose the script, **Make the script**, **Copy**, paste it into 
 
 On a machine's **Edit** tab set **Terminal login** to your own user on it, save, and use the Terminal and Files tabs. They use your SSH agent or `~/.ssh` keys.
 
+## Phone backup (optional, you)
+
+Copies new and changed files from an Android phone's shared storage to a folder on this PC, over USB.
+Nothing is ever deleted from the PC copy; a file that changed on the phone overwrites the old copy.
+
+1. Install `android-tools`. On the phone, turn on **USB debugging**, plug it in and tap **Allow**.
+2. In Pulse, open **Phone backup** and choose an existing folder.
+3. Press **Back up now**. To start from the phone, turn on **Settings > Advanced > Phone backup** in Homelab Pulse, then press **Open on phone** once.
+
+USB debugging gives this PC broad access to the phone.
+
 ## Troubleshooting
 
 - "pulsed is not running": `systemctl --user status pulsed`, or run `pulsed` in a terminal to see why.

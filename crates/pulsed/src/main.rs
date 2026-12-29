@@ -26,9 +26,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let engine = Arc::new(Engine::new(db, secrets));
     let api = Arc::new(Api::new(engine));
     let refresh = Arc::new(Notify::new());
+    let service = pulsed::Service::new(api.clone(), refresh.clone());
+    let phone = service.phone();
     let conn = zbus::connection::Builder::session()
         .name(BUS_NAME)
-        .serve_at(OBJECT_PATH, pulsed::Service::new(api.clone(), refresh.clone()))
+        .serve_at(OBJECT_PATH, service)
         .build()
         .await
         .map_err(|e| format!("could not start (is pulsed already running?): {e}"))?;
@@ -43,6 +45,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     eprintln!("pulsed: serving {BUS_NAME}, data in {}", dir.display());
+    // Phone backup needs a private runtime folder for its socket.
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let socket = PathBuf::from(runtime).join("pulse-phone.sock");
+        let (serve, path) = (phone.clone(), socket.clone());
+        tokio::spawn(async move { if let Err(e) = serve.serve(path).await { eprintln!("pulsed: phone backup socket: {e}"); } });
+        tokio::spawn(phone.watch(socket));
+    }
     pulsed::scheduler(conn, api, refresh, Duration::from_secs(30)).await;
     Ok(())
 }

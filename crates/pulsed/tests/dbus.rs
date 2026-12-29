@@ -98,3 +98,11 @@ async fn ui_settings_are_stored_by_the_daemon_and_other_keys_are_refused() {
     assert!(r.client.set_setting("active_lab", "2").await.is_err(), "internal keys are not reachable");
     assert!(r.client.setting("silence_until").await.is_err());
 }
+
+#[tokio::test]
+async fn phone_backup_status_is_readable_and_a_bad_folder_is_refused() {
+    let Some(r) = rig().await else { return };
+    assert_eq!(r.client.phone_backup_status().await.unwrap().state, "idle");
+    assert!(r.client.phone_backup_set_dir("/no/such/folder").await.is_err());
+    assert_eq!(r.client.phone_backup_dir().await.unwrap(), "");
+}

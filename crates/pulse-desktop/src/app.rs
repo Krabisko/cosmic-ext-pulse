@@ -2,6 +2,7 @@ use crate::conn::{self, Snapshot};
 use crate::metrics;
 use crate::pages::machine::{Detail, DetailMsg};
 use crate::pages::other::{Other, PageMsg};
+use crate::pages::phone::{Phone, PhoneMsg};
 use crate::pages::shell::ShellState;
 use crate::pages::{self, Page};
 use cosmic::app::{Core, Task};
@@ -35,6 +36,7 @@ pub struct App {
     last_tick: Option<std::time::Instant>,
     animated_once: bool,
     pub other: Other,
+    pub phone: Phone,
     pub shell: ShellState,
     start: Option<String>,
     nav: nav_bar::Model,
@@ -59,6 +61,7 @@ pub enum Message {
     SwitchLab(i64),
     Detail(DetailMsg),
     Page(PageMsg),
+    Phone(PhoneMsg),
     Tick(std::time::Instant),
 }
 
@@ -81,12 +84,13 @@ impl cosmic::Application for App {
         nav_item(&mut nav, "Alerts", "preferences-system-notifications-symbolic", Page::Alerts);
         nav_item(&mut nav, "Analytics", "utilities-system-monitor-symbolic", Page::Analytics);
         nav_item(&mut nav, "Scan network", "system-search-symbolic", Page::Scan);
+        nav_item(&mut nav, "Phone backup", "phone-symbolic", Page::Phone);
         nav_item(&mut nav, "Settings", "preferences-system-symbolic", Page::Settings);
         nav_item(&mut nav, "Help", "help-about-symbolic", Page::Help);
         nav.activate_position(0);
         let mut app = App {
             core, client: None, error: None, machines: vec![], homelabs: vec![], active_lab: 1, statuses: HashMap::new(),
-            page: Page::Dashboard, toast: None, layout: metrics::Layout::default(), edit_metrics: false, tree_view: false, search: String::new(), detail: None, ring: SpringState::at(1.0, Spring::EXPRESSIVE), last_tick: None, animated_once: false, other: Other::default(), shell: ShellState::default(), start: std::env::var("PULSE_START").ok(), nav,
+            page: Page::Dashboard, toast: None, layout: metrics::Layout::default(), edit_metrics: false, tree_view: false, search: String::new(), detail: None, ring: SpringState::at(1.0, Spring::EXPRESSIVE), last_tick: None, animated_once: false, other: Other::default(), phone: Phone::default(), shell: ShellState::default(), start: std::env::var("PULSE_START").ok(), nav,
         };
         let id = app.core.main_window_id().unwrap();
         let title = app.set_window_title("Pulse".into(), id);
@@ -105,7 +109,8 @@ impl cosmic::Application for App {
 
     fn subscription(&self) -> Subscription<Message> {
         let anim = if self.ring.settled(1.0) { Subscription::none() } else { cosmic::iced::time::every(std::time::Duration::from_millis(16)).map(Message::Tick) };
-        Subscription::batch([anim, Subscription::run(|| cosmic::iced::stream::channel(16, async |mut tx: cosmic::iced::futures::channel::mpsc::Sender<Message>| {
+        let poll = if self.page == Page::Phone { cosmic::iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::Phone(PhoneMsg::Poll)) } else { Subscription::none() };
+        Subscription::batch([anim, poll, Subscription::run(|| cosmic::iced::stream::channel(16, async |mut tx: cosmic::iced::futures::channel::mpsc::Sender<Message>| {
             use futures_util::{SinkExt, StreamExt};
             loop {
                 if let Ok(c) = Client::session().await && let Ok(mut s) = c.proxy.receive_status_changed().await {
@@ -156,6 +161,7 @@ impl cosmic::Application for App {
             }
             Message::Detail(m) => return self.update_detail(m),
             Message::Page(m) => return self.update_page(m),
+            Message::Phone(m) => return self.update_phone(m),
             Message::Layout(l) => {
                 self.layout = l.clone();
                 return self.save_setting("ui.metrics", l.to_json());
@@ -188,6 +194,7 @@ impl cosmic::Application for App {
                 Page::Scan => pages::other::scan(self),
                 Page::Settings => pages::other::settings(self),
                 Page::Help => pages::other::help(self),
+                Page::Phone => pages::phone::view(self),
             }
         };
         let toast: Element<'_, Message> = match &self.toast {
@@ -229,7 +236,7 @@ impl App {
                 }
             }
             Some(p) => {
-                let page = match p { "alerts" => Page::Alerts, "analytics" => Page::Analytics, "scan" => Page::Scan, "settings" => Page::Settings, "help" => Page::Help, _ => Page::Dashboard };
+                let page = match p { "alerts" => Page::Alerts, "analytics" => Page::Analytics, "scan" => Page::Scan, "settings" => Page::Settings, "help" => Page::Help, "phone" => Page::Phone, _ => Page::Dashboard };
                 let pos = self.nav.iter().position(|id| self.nav.data::<Page>(id) == Some(&page));
                 if let Some(pos) = pos { self.nav.activate_position(pos as u16); }
                 self.page = page;
@@ -246,7 +253,7 @@ impl App {
         }
     }
 
-    fn command<F, Fut>(&self, f: F) -> Task<Message>
+    pub(crate) fn command<F, Fut>(&self, f: F) -> Task<Message>
     where F: FnOnce(Arc<Client>) -> Fut + Send + 'static, Fut: std::future::Future<Output = Result<String, pulse_core::client::ClientError>> + Send + 'static {
         match self.client.clone() {
             Some(c) => cosmic::task::future(async move { Message::CommandDone(f(c).await.map_err(|e| e.to_string())) }),

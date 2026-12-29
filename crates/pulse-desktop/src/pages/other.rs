@@ -113,6 +113,7 @@ impl App {
                 if self.other.wake_methods.is_empty() { self.other.wake_methods = wake_method_names(); }
                 cosmic::task::future(async move { Message::Page(PageMsg::Keys(c.public_keys().await.map_err(|e| e.to_string()))) })
             }
+            crate::pages::Page::Phone => self.update_phone(crate::pages::phone::PhoneMsg::Poll),
             _ => Task::none(),
         }
     }

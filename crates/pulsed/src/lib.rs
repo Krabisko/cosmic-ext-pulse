@@ -5,6 +5,7 @@ use pulse_core::api::{Api, ApiResult, ScriptKind};
 use pulse_core::client::{INTERFACE, OBJECT_PATH};
 use pulse_core::connectors::Guest;
 use pulse_core::model::{Homelab, Machine};
+use pulse_core::phone_backup::PhoneBackup;
 use pulse_core::ssh::keys::KeyRole;
 use serde::Serialize;
 use std::sync::Arc;
@@ -15,10 +16,15 @@ use zbus::fdo;
 pub struct Service {
     api: Arc<Api>,
     refresh: Arc<Notify>,
+    phone: Arc<PhoneBackup>,
 }
 
 impl Service {
-    pub fn new(api: Arc<Api>, refresh: Arc<Notify>) -> Service { Service { api, refresh } }
+    pub fn new(api: Arc<Api>, refresh: Arc<Notify>) -> Service {
+        let phone = PhoneBackup::new("adb", api.engine.db().clone(), api.engine.secrets().clone());
+        Service { api, refresh, phone }
+    }
+    pub fn phone(&self) -> Arc<PhoneBackup> { self.phone.clone() }
 }
 
 fn f<T>(r: ApiResult<T>) -> fdo::Result<T> { r.map_err(fdo::Error::Failed) }
@@ -72,6 +78,13 @@ impl Service {
 
     async fn setting(&self, key: &str) -> fdo::Result<String> { f(self.api.setting(key)) }
     async fn set_setting(&self, key: &str, value: &str) -> fdo::Result<()> { f(self.api.set_setting(key, value)) }
+
+    async fn phone_backup_status(&self) -> fdo::Result<String> { json(&self.phone.status()) }
+    async fn phone_backup_dir(&self) -> String { self.phone.dir() }
+    async fn phone_backup_set_dir(&self, path: &str) -> fdo::Result<()> { f(self.phone.set_dir(path)) }
+    async fn phone_backup_start(&self) -> fdo::Result<()> { f(self.phone.start()) }
+    async fn phone_backup_stop(&self) { self.phone.stop() }
+    async fn phone_backup_open(&self) -> fdo::Result<()> { f(self.phone.open_on_phone().await) }
 
     #[zbus(signal)]
     async fn status_changed(emitter: &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>;

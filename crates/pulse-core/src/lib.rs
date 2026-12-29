@@ -13,6 +13,7 @@ pub mod history;
 pub mod ipc;
 pub mod http;
 pub mod model;
+pub mod phone_backup;
 pub mod reach;
 pub mod route;
 pub mod scripts;
