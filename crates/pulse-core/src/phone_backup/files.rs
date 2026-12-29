@@ -133,6 +133,7 @@ impl PhoneBackup {
         if !self.adb(&["-s", &serial, "get-state"]).await.is_ok_and(|o| o.stdout.starts_with(b"device")) { return Err(UNPLUGGED.into()); }
         let bad = total - good.len() as u64;
         self.update(|s| s.errors = bad);
+        self.edit_history(|runs| if let Some(r) = runs.first_mut() { (r.verified, r.unverified) = (Some(good.len() as u64), bad); });
         let message = if bad == 0 { format!("All {total} files are on the PC, checked by content") }
             else { format!("{} files verified, {bad} are new, changed or could not be checked. Back up again to copy them", good.len()) };
         let message = if partial { format!("{message}. Some folders on the phone could not be read") } else { message };
@@ -241,6 +242,8 @@ impl PhoneBackup {
                 let script = format!("rm -f -- {}", names.join(" "));
                 let args = ["-s", &serial, "shell", &script].map(OsStr::new);
                 if !self.run_adb(&args, Duration::from_secs(120)).await?.status.success() { return Err("The phone refused to delete some files".into()); }
+                // Counted per batch, so a stopped delete still shows what is gone.
+                self.edit_history(|runs| if let Some(r) = runs.first_mut() { r.deleted += sure.len() as u64; });
             }
             self.update(|s| { s.files_done += chunk.len() as u64; s.bytes_done += chunk.iter().map(|e| e.size).sum::<u64>(); });
         }

@@ -6,12 +6,12 @@ use cosmic::iced::{Alignment, Length};
 use cosmic::prelude::*;
 use cosmic::widget;
 use pulse_core::client::Client;
-use pulse_core::phone_backup::{Row, Status};
+use pulse_core::phone_backup::{Row, Run, Status};
 use std::sync::Arc;
 use std::time::Instant;
 
 #[derive(Clone, Debug)]
-pub enum PhoneMsg { Poll, Got(Box<Status>, String, Vec<Row>), Choose, Chosen(Option<String>), Start, Stop, Open, Verify, RestoreList, Into(String), Toggle(String), Delete, Restore, More }
+pub enum PhoneMsg { Poll, Got(Box<Status>, String, Vec<Row>, Vec<Run>), Choose, Chosen(Option<String>), Start, Stop, Open, Verify, RestoreList, Into(String), Toggle(String), Delete, Restore, More }
 
 #[derive(Default)]
 pub struct Phone {
@@ -20,6 +20,7 @@ pub struct Phone {
     /// The folder of the chooser being shown; empty is the top.
     folder: String,
     rows: Vec<Row>,
+    history: Vec<Run>,
     /// Extra pages of rows asked for with "Show more".
     more: usize,
     /// Recent (time, bytes done) polls for the speed.
@@ -47,7 +48,8 @@ impl App {
     pub fn update_phone(&mut self, m: PhoneMsg) -> Task<Message> {
         match m {
             PhoneMsg::Poll => return self.poll_phone(),
-            PhoneMsg::Got(status, dir, rows) => {
+            PhoneMsg::Got(status, dir, rows, history) => {
+                self.phone.history = history;
                 let p = &mut self.phone;
                 if status.state != p.status.state || status.bytes_done < p.status.bytes_done { p.samples.clear(); }
                 if status.running() { p.samples.push((Instant::now(), status.bytes_done)); }
@@ -89,7 +91,7 @@ impl App {
         async fn get(c: Arc<Client>, folder: String) -> Result<PhoneMsg, pulse_core::client::ClientError> {
             let s = c.phone_backup_status().await?;
             let rows = if s.listing.is_empty() { Vec::new() } else { c.phone_backup_browse(&folder).await? };
-            Ok(PhoneMsg::Got(Box::new(s), c.phone_backup_dir().await?, rows))
+            Ok(PhoneMsg::Got(Box::new(s), c.phone_backup_dir().await?, rows, c.phone_backup_history().await?))
         }
         cosmic::task::future(async move {
             match get(c, folder).await { Ok(m) => Message::Phone(m), Err(e) => Message::CommandDone(Err(e.to_string())) }
@@ -165,5 +167,24 @@ pub fn view(app: &App) -> Element<'_, Message> {
         col = col.push(widget::scrollable(list).height(Length::Fill)).push(
             if deleting { widget::button::destructive(label).on_press_maybe(act) } else { widget::button::suggested(label).on_press_maybe(act) });
     }
+    // The chooser needs the room when it is open.
+    if s.listing.is_empty() && !p.history.is_empty() {
+        let mut list = widget::Column::new().spacing(8).push(widget::text::heading("History"));
+        for r in &p.history { list = list.push(widget::text::body(describe(r))); }
+        col = col.push(widget::scrollable(list).height(Length::Fill));
+    }
     col.into()
+}
+
+fn describe(r: &Run) -> String {
+    let mut line = format!("{}  ·  {} files, {}", crate::pages::machine::chrono_like(r.at_ms), r.copied, size(r.bytes));
+    if r.result != "done" { line += &format!("  ·  {}", r.result); }
+    if r.failed > 0 { line += &format!("  ·  {} failed", r.failed); }
+    line += &match r.verified {
+        None => "  ·  not verified".into(),
+        Some(_) if r.unverified == 0 => "  ·  verified".to_string(),
+        Some(_) => format!("  ·  {} not verified", r.unverified),
+    };
+    if r.deleted > 0 { line += &format!("  ·  {} deleted from phone", r.deleted); }
+    line
 }

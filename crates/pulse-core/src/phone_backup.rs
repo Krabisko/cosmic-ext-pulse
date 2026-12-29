@@ -24,6 +24,7 @@ const PART: &str = ".pulse-phone.part";
 const DELETED: &str = ".pulse-phone-deleted";
 const DIR_KEY: &str = "phone_backup.dir";
 const TOKEN_KEY: &str = "phone_backup_token";
+const HISTORY_KEY: &str = "phone_backup.history";
 const ACTIVITY: &str = "app.pulse.homelab/app.pulse.homelab.ui.PhoneBackupActivity";
 const UNPLUGGED: &str = "Phone unplugged. Start again to continue.";
 /// `find` over shared storage without what is never backed up. Listing and checksums must skip the same files.
@@ -61,6 +62,22 @@ pub struct Status {
 
 impl Status {
     pub fn running(&self) -> bool { matches!(self.state.as_str(), "scanning" | "copying" | "verifying" | "deleting" | "restoring") }
+}
+
+/// One backup, and what happened to it afterwards.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Run {
+    pub at_ms: i64,
+    pub copied: u64,
+    pub bytes: u64,
+    pub failed: u64,
+    /// `done`, `failed` or `stopped`.
+    pub result: String,
+    /// Files that matched by checksum, if a verify ran after this backup.
+    pub verified: Option<u64>,
+    pub unverified: u64,
+    /// Files deleted from the phone after this backup.
+    pub deleted: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -147,6 +164,27 @@ impl PhoneBackup {
     }
     fn update(&self, f: impl FnOnce(&mut Status)) { f(&mut self.status.lock().unwrap()) }
 
+    /// The last 30 backups, newest first.
+    pub fn history(&self) -> Vec<Run> {
+        self.db.setting(HISTORY_KEY).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+
+    fn edit_history(&self, f: impl FnOnce(&mut Vec<Run>)) {
+        let mut runs = self.history();
+        f(&mut runs);
+        runs.truncate(30);
+        if let Ok(s) = serde_json::to_string(&runs) { let _ = self.db.set_setting(HISTORY_KEY, &s); }
+    }
+
+    /// Adds the backup that just ended to the history; other jobs add nothing.
+    fn record_backup(&self) {
+        let s = self.status.lock().unwrap().clone();
+        if s.task != "backup" { return; }
+        let at_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+        let run = Run { at_ms, copied: s.files_done.saturating_sub(s.errors), bytes: s.bytes_done, failed: s.errors, result: s.state, ..Run::default() };
+        self.edit_history(|runs| runs.insert(0, run));
+    }
+
     pub fn dir(&self) -> String { self.db.setting(DIR_KEY).ok().flatten().unwrap_or_default() }
 
     /// An empty path turns the feature off.
@@ -217,6 +255,7 @@ impl PhoneBackup {
                 Ok(message) => { s.state = "done".into(); s.message = message; }
                 Err(message) => { s.state = "failed".into(); s.message = message; }
             });
+            me.record_backup();
         });
         *slot = Some(handle.abort_handle());
         Ok(())
@@ -259,6 +298,7 @@ impl PhoneBackup {
         if !self.status().running() { return; }
         if let Some(job) = self.job.lock().unwrap().take() { job.abort(); }
         self.update(|s| { s.state = "stopped".into(); s.message = "Stopped".into(); });
+        self.record_backup();
     }
 
     async fn run(&self) -> Result<String, String> {
@@ -361,6 +401,7 @@ impl PhoneBackup {
         let mut answer = serde_json::to_value(self.status()).unwrap_or_default();
         if let Some(rows) = rows { answer["rows"] = serde_json::to_value(rows).unwrap_or_default(); }
         if let Err(m) = done { answer["message"] = m.into(); }
+        if !self.status().running() { answer["history"] = serde_json::to_value(self.history()).unwrap_or_default(); }
         // Signed too, so another app on the phone cannot pose as this PC.
         let body = answer.to_string();
         let mac = hex::encode(hmac(&token, &[nonce, "reply", &body]).finalize().into_bytes());
@@ -619,6 +660,25 @@ esac
         let body = v["body"].as_str().unwrap().to_string();
         assert!(hmac(token.as_bytes(), &[nonce, "reply", &body]).verify_slice(&hex::decode(v["mac"].as_str().unwrap()).unwrap()).is_ok());
         body
+    }
+
+    #[tokio::test]
+    async fn history_shows_each_backup_and_what_happened_to_it() {
+        let (t, b) = rig();
+        std::fs::write(t.join("phone/DCIM/a.jpg"), "a").unwrap();
+        back_up(&b).await;
+        b.verify().unwrap();
+        wait(&b).await;
+        b.toggle("DCIM/");
+        b.request_delete().await.unwrap();
+        b.approve(&sent_code(&t)).unwrap();
+        wait(&b).await;
+        back_up(&b).await;
+        let h = b.history();
+        assert_eq!(h.len(), 2, "verify and delete add no entry");
+        assert_eq!((h[1].copied, h[1].verified, h[1].unverified, h[1].deleted), (1, Some(1), 0, 1));
+        assert_eq!((h[0].copied, h[0].verified, h[0].deleted, h[0].result.as_str()), (0, None, 0, "done"));
+        std::fs::remove_dir_all(t).unwrap();
     }
 
     #[tokio::test]

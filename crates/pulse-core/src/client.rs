@@ -6,7 +6,7 @@ use crate::connectors::Guest;
 use crate::discover::Found;
 use crate::ipc::MachineStatus;
 use crate::model::{Homelab, Machine};
-use crate::phone_backup::{Row as PhoneRow, Status as PhoneStatus};
+use crate::phone_backup::{Row as PhoneRow, Run as PhoneRun, Status as PhoneStatus};
 use serde::de::DeserializeOwned;
 use std::collections::HashMap;
 
@@ -49,6 +49,7 @@ pub trait Pulse {
     fn setting(&self, key: &str) -> zbus::Result<String>;
     fn set_setting(&self, key: &str, value: &str) -> zbus::Result<()>;
     fn phone_backup_status(&self) -> zbus::Result<String>;
+    fn phone_backup_history(&self) -> zbus::Result<String>;
     fn phone_backup_dir(&self) -> zbus::Result<String>;
     fn phone_backup_set_dir(&self, path: &str) -> zbus::Result<()>;
     fn phone_backup_start(&self) -> zbus::Result<()>;
@@ -142,6 +143,7 @@ impl Client {
     pub async fn setting(&self, key: &str) -> Result<String, ClientError> { self.proxy.setting(key).await.map_err(map_err) }
     pub async fn set_setting(&self, key: &str, value: &str) -> Result<(), ClientError> { self.proxy.set_setting(key, value).await.map_err(map_err) }
     pub async fn phone_backup_status(&self) -> Result<PhoneStatus, ClientError> { de(self.proxy.phone_backup_status().await) }
+    pub async fn phone_backup_history(&self) -> Result<Vec<PhoneRun>, ClientError> { de(self.proxy.phone_backup_history().await) }
     pub async fn phone_backup_dir(&self) -> Result<String, ClientError> { self.proxy.phone_backup_dir().await.map_err(map_err) }
     pub async fn phone_backup_set_dir(&self, path: &str) -> Result<(), ClientError> { self.proxy.phone_backup_set_dir(path).await.map_err(map_err) }
     pub async fn phone_backup_start(&self) -> Result<(), ClientError> { self.proxy.phone_backup_start().await.map_err(map_err) }

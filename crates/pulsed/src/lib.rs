@@ -80,6 +80,7 @@ impl Service {
     async fn set_setting(&self, key: &str, value: &str) -> fdo::Result<()> { f(self.api.set_setting(key, value)) }
 
     async fn phone_backup_status(&self) -> fdo::Result<String> { json(&self.phone.status()) }
+    async fn phone_backup_history(&self) -> fdo::Result<String> { json(&self.phone.history()) }
     async fn phone_backup_dir(&self) -> String { self.phone.dir() }
     async fn phone_backup_set_dir(&self, path: &str) -> fdo::Result<()> { f(self.phone.set_dir(path)) }
     async fn phone_backup_start(&self) -> fdo::Result<()> { f(self.phone.start()) }
