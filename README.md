@@ -18,7 +18,11 @@ Colours, light or dark, corner radius and window transparency come from the acti
 
 ## Build and run
 
+Needs Rust, a C compiler, `pkg-config`, and the wayland and libxkbcommon development files.
+
 ```bash
+git clone https://github.com/Krabisko/cosmic-ext-pulse.git
+cd cosmic-ext-pulse
 cargo build --release
 PULSE_DEMO=1 target/release/pulsed &   # optional: demo data, no network, nothing stored
 target/release/pulse-desktop
@@ -26,7 +30,7 @@ target/release/pulse-desktop
 
 `pulse-desktop` starts `pulsed` by itself if it is not running. Tests: `cargo test --workspace` (needs `sshd`, `ssh-keygen` and `dbus-daemon`; tests that need them skip themselves when missing).
 
-Install for your user, without root: `packaging/install-local.sh` (and `--remove`). An Arch package: `makepkg -si` with `packaging/PKGBUILD`. See [docs/SETUP-DESKTOP.md](docs/SETUP-DESKTOP.md).
+Install for your user, without root: `packaging/install-local.sh` (and `--remove`). An Arch package: `cd packaging && makepkg -si`. See [docs/SETUP-DESKTOP.md](docs/SETUP-DESKTOP.md).
 
 ## How it relates to the phone app
 
@@ -48,3 +52,7 @@ Settings > Backup imports the phone's backup file (machines and homelabs; keys a
 - The terminal has no text selection or copy yet, and one shell per app (no tabs).
 - Alerts are shown as COSMIC desktop notifications through the standard notification service; there is no in-app history of alerts beyond the incident list.
 - No app lock (the COSMIC session lock is the lock), no widget, no Quick Settings tile (the applet replaces them).
+
+## License
+
+MIT, see [LICENSE](LICENSE). COSMIC belongs to System76; this project is not connected with them.
