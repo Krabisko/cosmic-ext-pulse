@@ -1,5 +1,9 @@
 # Pulse Desktop
 
+![Pulse dashboard, alerts and uptime history](docs/showcase.webp)
+
+[Watch the full video](../../releases/latest)
+
 A COSMIC desktop companion to the Android app **Homelab Pulse**. It shows whether your machines are up, with CPU, memory, temperature and network, wakes and suspends PCs, runs one-tap actions, controls Proxmox guests, reads service status (Pi-hole, Jellyfin, Plex, Home Assistant, Sonarr, Radarr, UPS, Proxmox, OPNsense, TrueNAS), keeps uptime history and alerts, and adds what a phone should not have: an SSH terminal and an SFTP file browser.
 
 Three programs, one codebase (Rust, libcosmic):
