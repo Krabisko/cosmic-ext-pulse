@@ -30,7 +30,7 @@ target/release/pulse-desktop
 
 `pulse-desktop` starts `pulsed` by itself if it is not running. Tests: `cargo test --workspace` (needs `sshd`, `ssh-keygen` and `dbus-daemon`; tests that need them skip themselves when missing).
 
-Install for your user, without root: `packaging/install-local.sh` (and `--remove`). An Arch package: `cd packaging && makepkg -si`. See [docs/SETUP-DESKTOP.md](docs/SETUP-DESKTOP.md).
+Install for your user, without root: `packaging/install-local.sh` (and `--remove`). An Arch package: `cp packaging/PKGBUILD . && makepkg -si`. See [docs/SETUP-DESKTOP.md](docs/SETUP-DESKTOP.md).
 
 ## How it relates to the phone app
 
